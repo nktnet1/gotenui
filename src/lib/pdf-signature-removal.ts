@@ -1,4 +1,4 @@
-/** Gotenberg 9.6 rewriters, as defined in pkg/modules/pdf/stage_types.go. */
+/** PDF rewriters that accept signature removal, as defined in pkg/modules/pdf/stage_types.go. */
 export const PDF_REWRITING_STAGES = new Set([
   'merge',
   'split',
@@ -6,6 +6,7 @@ export const PDF_REWRITING_STAGES = new Set([
   'delete',
   'insert',
   'compose',
+  'clear-metadata',
   'flatten-form',
   'flatten-transparency',
   'convert-colors',
@@ -29,6 +30,7 @@ export const PDF_REWRITING_TOOLS = new Set([
   'select-pages',
   'delete-pages',
   'insert-pages',
+  'clear-metadata',
   'flatten-transparency',
   'convert-colors',
   'redact',

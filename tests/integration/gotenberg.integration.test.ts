@@ -42,6 +42,8 @@ const supportsV97 = isV9 && minorVersion >= 7
 const supportsV98 = isV9 && minorVersion >= 8
 const supportsV99 = isV9 && minorVersion >= 9
 const supportsV910 = isV9 && minorVersion >= 10
+const supportsV911 = isV9 && minorVersion >= 11
+const supportsV912 = isV9 && minorVersion >= 12
 const fixtureUrl = inject('gotenbergFixtureUrl')
 const testUsername = inject('gotenbergTestUsername')
 const testPassword = inject('gotenbergTestPassword')
@@ -96,6 +98,29 @@ function request(
 
 function pdfFile(name = 'original.pdf') {
   return new File([pdfBytes], name, { type: 'application/pdf' })
+}
+
+/** Minimal Word document using the three-part structure of the upstream fixtures. */
+function officeDocxFixture(name: string, body: string): File {
+  const declaration = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+  return zipFixture(
+    {
+      '[Content_Types].xml':
+        declaration +
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+        '<Default Extension="xml" ContentType="application/xml"/>' +
+        '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
+        '</Types>',
+      '_rels/.rels':
+        declaration +
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>' +
+        '</Relationships>',
+      'word/document.xml': `${declaration}<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}</w:body></w:document>`,
+    },
+    name,
+  )
 }
 
 /** Build stored ZIP archives in memory, without a platform-dependent zip binary. */
@@ -743,30 +768,13 @@ test.skipIf(!supportsV99)(
 test.skipIf(!supportsV910)(
   'Gotenberg 9.10 exports tracked Office deletions only when explicitly requested',
   async () => {
-    // The same three-part OOXML structure used by the Gotenberg 9.10 upstream fixture.
-    const tracked = zipFixture(
-      {
-        '[Content_Types].xml':
-          '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-          '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
-          '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
-          '<Default Extension="xml" ContentType="application/xml"/>' +
-          '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
-          '</Types>',
-        '_rels/.rels':
-          '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-          '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
-          '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>' +
-          '</Relationships>',
-        'word/document.xml':
-          '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-          '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p>' +
-          '<w:r><w:t xml:space="preserve">Unchanged text. </w:t></w:r>' +
-          '<w:del w:id="1" w:author="Gotenberg" w:date="2026-01-01T00:00:00Z"><w:r><w:delText xml:space="preserve">Deleted text. </w:delText></w:r></w:del>' +
-          '<w:ins w:id="2" w:author="Gotenberg" w:date="2026-01-01T00:00:00Z"><w:r><w:t>Inserted text.</w:t></w:r></w:ins>' +
-          '</w:p></w:body></w:document>',
-      },
+    const tracked = officeDocxFixture(
       'tracked-changes.docx',
+      '<w:p>' +
+        '<w:r><w:t xml:space="preserve">Unchanged text. </w:t></w:r>' +
+        '<w:del w:id="1" w:author="Gotenberg" w:date="2026-01-01T00:00:00Z"><w:r><w:delText xml:space="preserve">Deleted text. </w:delText></w:r></w:del>' +
+        '<w:ins w:id="2" w:author="Gotenberg" w:date="2026-01-01T00:00:00Z"><w:r><w:t>Inserted text.</w:t></w:r></w:ins>' +
+        '</w:p>',
     )
 
     for (const showTrackedChanges of [undefined, true] as const) {
@@ -788,6 +796,68 @@ test.skipIf(!supportsV910)(
       if (showTrackedChanges) expect(text).toContain('Deleted text.')
       else expect(text).not.toContain('Deleted text.')
     }
+  },
+  120_000,
+)
+
+test.skipIf(!supportsV911)(
+  'Gotenberg 9.11 clears PDF metadata through the standalone route and ordered pipeline',
+  async () => {
+    const original = await convertV9('metadata-write', {
+      metadata: '{"Author":"Original author","Title":"Original title"}',
+    })
+    if (!original.ok)
+      throw new Error(`Metadata fixture: ${original.status} ${await original.text()}`)
+    const input = new File([await original.arrayBuffer()], 'metadata.pdf')
+
+    const cleared = await convertV9('clear-metadata', {}, [input])
+    if (!cleared.ok) throw new Error(`Clear metadata: ${cleared.status} ${await cleared.text()}`)
+    expect(await inspectV9Pdf('metadata', await cleared.arrayBuffer())).toEqual({
+      'verified.pdf': {},
+    })
+
+    const stages = JSON.stringify([
+      { op: 'clear-metadata' },
+      { op: 'set-metadata', title: 'Replacement title' },
+    ])
+    const updated = await convertV9('pdf-pipeline', { stages }, [input])
+    if (!updated.ok) throw new Error(`Metadata pipeline: ${updated.status} ${await updated.text()}`)
+    const metadata = await inspectV9Pdf('metadata', await updated.arrayBuffer())
+    expect(metadata).toMatchObject({ 'verified.pdf': { title: 'Replacement title' } })
+    expect(metadata).not.toHaveProperty(['verified.pdf', 'author'])
+  },
+  120_000,
+)
+
+test.skipIf(!supportsV912)(
+  'Gotenberg 9.12 rejects missing fonts only when explicitly requested',
+  async () => {
+    const fontDocx = (font: string) =>
+      officeDocxFixture(
+        'fonts.docx',
+        `<w:p><w:r><w:rPr><w:rFonts w:ascii="${font}" w:hAnsi="${font}"/></w:rPr><w:t>Font conversion fixture.</w:t></w:r></w:p>`,
+      )
+    const missing = fontDocx('Gotenberg Missing Font')
+    const convert = (file: File, fields: Record<string, boolean>) =>
+      retryTransientConversion(() => convertV9('office-pdf', fields, [file]))
+
+    const regular = await convert(missing, {})
+    if (!regular.ok) throw new Error(`Font fallback: ${regular.status} ${await regular.text()}`)
+    expect(regular.headers.get('content-type')).toContain('application/pdf')
+    await regular.body?.cancel()
+
+    const strict = await convert(missing, { failOnMissingFonts: true })
+    const message = await strict.text()
+    expect(strict.status, message).toBe(409)
+    expect(message).toContain(missing.name)
+    expect(message).toContain('Gotenberg Missing Font')
+
+    const compatible = await convert(fontDocx('Calibri'), { failOnMissingFonts: true })
+    if (!compatible.ok) {
+      throw new Error(`Metric-compatible font: ${compatible.status} ${await compatible.text()}`)
+    }
+    expect(compatible.headers.get('content-type')).toContain('application/pdf')
+    await compatible.body?.cancel()
   },
   120_000,
 )

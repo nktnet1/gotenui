@@ -7,6 +7,7 @@
 import { operation as autotag } from '#/tools/autotag/config'
 import { operation as bookmarksRead } from '#/tools/bookmarks-read/config'
 import { operation as bookmarksWrite } from '#/tools/bookmarks-write/config'
+import { operation as clearMetadata } from '#/tools/clear-metadata/config'
 import { operation as composePages } from '#/tools/compose-pages/config'
 import { operation as convertColors } from '#/tools/convert-colors/config'
 import { operation as decrypt } from '#/tools/decrypt/config'
@@ -68,6 +69,7 @@ export const OPERATIONS: readonly Operation[] = [
   stamp,
   metadataRead,
   metadataWrite,
+  clearMetadata,
   bookmarksRead,
   bookmarksWrite,
   embed,

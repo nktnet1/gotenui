@@ -51,6 +51,16 @@ export const operation: Operation = {
         'Gotenberg 9.10+. Show document revisions as marked-up insertions and deletions instead of accepting all changes in the exported PDF. Off by default.',
     },
     {
+      name: 'failOnMissingFonts',
+      label: 'Fail on missing fonts',
+      kind: 'toggle',
+      advanced: true,
+      supportedGotenbergMajors: [9],
+      minGotenbergMinor: 12,
+      description:
+        'Gotenberg 9.12+. Stop conversion and report fonts that lack a metric-compatible replacement. Off by default.',
+    },
+    {
       name: 'exportNotes',
       label: 'Export presentation notes',
       kind: 'toggle',

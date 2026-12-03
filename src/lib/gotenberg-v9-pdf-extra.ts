@@ -13,7 +13,7 @@ import { isV9SourceDocument } from '#/lib/source-documents'
 import { timestampAuthorityUrl } from '#/lib/timestamp-authority'
 import { trimGoWhitespace } from '#/lib/unicode-text'
 import { type ConversionPayload, InputError } from '#/lib/validation'
-import { V9_PDF_IDS, V9_PDF_READ_ROUTES } from '#/tools/v9-pdf-config'
+import { V9_PDF_OPERATION_BY_ID, V9_PDF_READ_ROUTES } from '#/tools/v9-pdf-config'
 
 function jsonValue(raw: string, label: string): unknown {
   try {
@@ -67,7 +67,8 @@ export function adaptV9PdfExtra(
   archives: readonly File[] = [],
   archiveEntryNames: readonly string[] = [],
 ): { path: string; form: FormData } | null {
-  if (!V9_PDF_IDS.has(operationId)) return null
+  const operation = V9_PDF_OPERATION_BY_ID.get(operationId)
+  if (!operation) return null
   const fields = payload.fields
   const form = new FormData()
   for (const file of legacy.getAll('files')) {
@@ -109,6 +110,11 @@ export function adaptV9PdfExtra(
   const requirePages = (name: string) => namedPages(pageValue(name), name)
 
   switch (operationId) {
+    case 'clear-metadata':
+      allow()
+      onlyPdfInputs()
+      if (fields.v9DropSignatures === true) form.set('dropSignatures', 'true')
+      return { path: operation.path, form }
     case 'compose-pages': {
       allow('paperSize', 'paperWidth', 'paperHeight', 'placements')
       onlyPdfInputs()

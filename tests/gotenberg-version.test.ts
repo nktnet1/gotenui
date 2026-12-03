@@ -55,14 +55,17 @@ describe('per-operation API compatibility', () => {
     assert.match(unavailableOperationReason(status('8.35.0'), operation('optimize')) ?? '', /8\.36/)
   })
 
-  it('gates by major version without assuming minor-version capabilities', () => {
+  it('gates operations by major version and their minimum v9 release', () => {
     for (const tool of OPERATIONS) {
       if (tool.id === 'compose-pages') {
         assert.match(unavailableOperationReason(status('9.1.0'), tool) ?? '', /9\.2/, tool.id)
+      } else if (tool.id === 'clear-metadata') {
+        assert.match(unavailableOperationReason(status('9.1.0'), tool) ?? '', /9\.11/, tool.id)
       } else {
         assert.equal(unavailableOperationReason(status('9.1.0'), tool), null, tool.id)
       }
-      assert.equal(unavailableOperationReason(status('9.3.0'), tool), null, tool.id)
+      const supportedVersion = tool.id === 'clear-metadata' ? '9.11.0' : '9.3.0'
+      assert.equal(unavailableOperationReason(status(supportedVersion), tool), null, tool.id)
       assert.deepEqual(
         tool.supportedGotenbergMajors,
         tool.path.startsWith('/forms/pdf/') ? [9] : [8, 9],

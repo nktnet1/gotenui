@@ -1,5 +1,6 @@
 import type { ServerStatus } from '#/lib/gotenberg-client'
 import {
+  clearMetadataMinimumVersionReason,
   type GotenbergVersion,
   parseGotenbergVersion,
   requiresGotenberg91ForExtraction,
@@ -42,6 +43,7 @@ export function operationMinimumVersionReason(
   if (operation.id === 'optimize' && version.major === 8 && version.minor < 36) {
     return 'Optimize PDFs requires Gotenberg 8.36 or newer.'
   }
+  if (operation.id === 'clear-metadata') return clearMetadataMinimumVersionReason(version)
   return null
 }
 

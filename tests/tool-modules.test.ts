@@ -45,6 +45,7 @@ const orderedIds = [
   'stamp',
   'metadata-read',
   'metadata-write',
+  'clear-metadata',
   'bookmarks-read',
   'bookmarks-write',
   'embed',

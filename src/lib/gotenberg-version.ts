@@ -144,6 +144,13 @@ export function requiresGotenberg99ForCompressStreams(
   return false
 }
 
+/** Shared by the standalone tool and the pipeline stage. */
+export function clearMetadataMinimumVersionReason(version: GotenbergVersion): string | null {
+  return version.major === 9 && version.minor < 11
+    ? 'Clearing PDF metadata requires Gotenberg 9.11 or newer.'
+    : null
+}
+
 /** A single stage-version contract for the editor, browser transport and proxy. */
 export function pipelineMinimumVersionReason(
   version: GotenbergVersion,
@@ -182,5 +189,7 @@ export function pipelineMinimumVersionReason(
     return 'PDF stream compression control requires Gotenberg 9.9 or newer.'
   if (version.major === 9 && version.minor < 2 && stagesUseGotenberg92PageSyntax(stages))
     return 'Page exclusions and open-ended ranges require Gotenberg 9.2 or newer.'
+  if (stages.some(({ op }) => op === 'clear-metadata'))
+    return clearMetadataMinimumVersionReason(version)
   return null
 }

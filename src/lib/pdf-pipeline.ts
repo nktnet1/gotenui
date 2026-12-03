@@ -129,6 +129,13 @@ export const PDF_PIPELINE_STAGES = [
     ],
   },
   {
+    op: 'clear-metadata',
+    label: 'Clear metadata',
+    description: 'Remove document properties and XMP metadata (Gotenberg 9.11+).',
+    options: {},
+    fields: ['dropSignatures'],
+  },
+  {
     op: 'set-bookmarks',
     label: 'Set bookmarks',
     description: 'Replace the outline with a bookmark tree.',

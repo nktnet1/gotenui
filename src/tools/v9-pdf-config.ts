@@ -50,6 +50,9 @@ const tool = (
 })
 
 export const V9_PDF_OPERATIONS: readonly Operation[] = [
+  tool('clear-metadata', 'Clear PDF metadata', 'Remove document properties and XMP metadata.', [], {
+    path: '/forms/pdf/clear-metadata',
+  }),
   tool(
     'compose-pages',
     'Compose PDF pages',

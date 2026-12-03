@@ -32,10 +32,17 @@ describe('all tools home', () => {
 
   it('shows v9-compatible conversion, screenshot and PDF cards', () => {
     const html = renderHome({ online: true, version: '9.2.0', modules: [] })
-    expect(html).not.toContain('data-slot="tool-card" disabled=""')
+    expect(html.match(/data-slot="tool-card" disabled=""/g)).toHaveLength(1)
+    expect(html).toContain('Clearing PDF metadata requires Gotenberg 9.11 or newer.')
     expect(html).toContain('Website screenshot')
     expect(html).toContain('HTML screenshot')
     expect(html).toContain('Markdown screenshot')
+  })
+
+  it('enables every tool on the current v9 backend', () => {
+    const html = renderHome({ online: true, version: '9.12.0', modules: [] })
+    expect(html).not.toContain('data-slot="tool-card" disabled=""')
+    expect(html).toContain('Clear PDF metadata')
   })
 
   it('blocks every tool if the online backend version cannot be checked', () => {

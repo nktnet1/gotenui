@@ -9,7 +9,7 @@ import { OPERATION_BY_ID, operationDefaults } from '#/lib/operations'
 import { PDF_PIPELINE_STAGES } from '#/lib/pdf-pipeline'
 import { V9_REMEDIATION_FIELD_NAMES } from '#/lib/pdf-remediation-options'
 
-// Multipart bindings in Gotenberg v9.10.0's Chromium and LibreOffice routes.
+// Multipart bindings in Gotenberg v9.12.0's Chromium and LibreOffice routes.
 // Transport fields (files, downloadFrom, ZIPs and stages) have separate tests.
 const commonChromium = [
   'cookies',
@@ -75,6 +75,7 @@ const office = [
   'exportNotesPages',
   'exportOnlyNotesPages',
   'exportPlaceholders',
+  'failOnMissingFonts',
   'hideViewerMenubar',
   'hideViewerToolbar',
   'hideViewerWindowControls',
@@ -216,6 +217,7 @@ test('untouched screenshot, network and Office toggle defaults agree with Gotenb
   ])
     assert.equal(defaults[name], true, name)
   assert.equal(defaults.showTrackedChanges, undefined)
+  assert.equal(defaults.failOnMissingFonts, undefined)
 })
 
 function goFunction(source: string, name: string): string {
@@ -254,7 +256,7 @@ if (sourceDir) {
     )
     assert.deepEqual(
       boundFields(
-        goFunction(read('libreoffice/routes.go'), 'convertRoute').split('.RejectUnknown')[0],
+        goFunction(read('libreoffice/routes.go'), 'convertRoute').split('RejectUnknown(')[0],
       ),
       sorted(office),
     )

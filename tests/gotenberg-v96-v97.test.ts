@@ -109,7 +109,7 @@ beforeEach(() => vi.stubEnv('GOTENBERG_ALLOWED_URLS', upstream))
 afterEach(() => vi.unstubAllEnvs())
 
 describe('Gotenberg 9.6 explicit digital-signature removal', () => {
-  it('permits dropSignatures only on the fourteen upstream rewriting stages', () => {
+  it('permits dropSignatures only on the upstream rewriting stages', () => {
     assert.deepEqual(
       [...PDF_REWRITING_STAGES],
       [
@@ -119,6 +119,7 @@ describe('Gotenberg 9.6 explicit digital-signature removal', () => {
         'delete',
         'insert',
         'compose',
+        'clear-metadata',
         'flatten-form',
         'flatten-transparency',
         'convert-colors',
@@ -136,6 +137,7 @@ describe('Gotenberg 9.6 explicit digital-signature removal', () => {
       delete: { pages: '1' },
       insert: { source: 'extra.pdf', at: 0 },
       compose: { paperSize: 'A4', placements: [{ page: 1, sourcePage: 1 }] },
+      'clear-metadata': {},
       'flatten-form': {},
       'flatten-transparency': {},
       'convert-colors': { target: 'rgb' },

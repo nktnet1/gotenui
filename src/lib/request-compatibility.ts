@@ -30,8 +30,12 @@ export function requestFieldCompatibilityReason(
   for (const field of operation.fields) {
     const value = fields[field.name]
     if (value === undefined || value === '') continue
-    // Disabled legacy opt-ins are no-ops. Tracked changes is an explicit native boolean.
-    if (value === false && field.defaultValue !== true && field.name !== 'showTrackedChanges')
+    // Disabled legacy opt-ins are no-ops. These Office options are explicit native booleans.
+    if (
+      value === false &&
+      field.defaultValue !== true &&
+      !['showTrackedChanges', 'failOnMissingFonts'].includes(field.name)
+    )
       continue
     if (
       version.major === 9 &&

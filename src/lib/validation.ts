@@ -1052,6 +1052,7 @@ export function validateAdvancedParameters(
     'password',
     'locale',
     'showTrackedChanges',
+    'failOnMissingFonts',
     'exportOnlyNotesPages',
     'exportNotesPages',
     'exportHiddenSlides',
