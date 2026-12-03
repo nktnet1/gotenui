@@ -3,7 +3,7 @@ allowBuilds:
 minimumReleaseAgeExclude:
   - lucide-react@1.54.0
 permissions:
-  '@tanstack/react-router':
+  "@tanstack/react-router":
     skills: false
-  '@tanstack/react-start':
+  "@tanstack/react-start":
     skills: false
