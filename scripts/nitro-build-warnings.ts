@@ -17,7 +17,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 // Type the Nitro onLog hook using the version of Rolldown bundled with Vite.
-// Nitro's `rollup:before` hook currently exposes `config` without contextual types.
 type BuildLogHandler = NonNullable<
   NonNullable<NonNullable<UserConfig['build']>['rolldownOptions']>['onLog']
 >

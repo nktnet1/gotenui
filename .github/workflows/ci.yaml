@@ -32,7 +32,7 @@ jobs:
         run: |
           set -o pipefail
           pnpm build 2>&1 | tee build.log
-          if grep -E '\[MODULE_LEVEL_DIRECTIVE\]|output\.codeSplitting\.groups\[[0-9]+\]\.name.*function|unsupported by.*configLoader' build.log; then
+          if grep -E 'rollup:before.*build:config|\[MODULE_LEVEL_DIRECTIVE\]|output\.codeSplitting\.groups\[[0-9]+\]\.name.*function|unsupported by.*configLoader' build.log; then
             echo '::error::Vite/Nitro build warnings have regressed.'
             exit 1
           fi

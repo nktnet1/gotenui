@@ -26,8 +26,11 @@ export default defineConfig({
     nitro({
       serverDir: './server',
       hooks: {
-        'rollup:before'(_nitro, config) {
-          // Nitro creates this group; do not replace its chunking strategy.
+        'build:config'(_nitro, { rollup, rolldown }) {
+          const config = rollup ?? rolldown
+          if (!config) return
+
+          // Label Nitro's groups in place to preserve its chunking strategy.
           labelDynamicChunkGroups(config.output)
           config.onLog = filterBundledDependencyClientDirectives(config.onLog)
         },
