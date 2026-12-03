@@ -67,40 +67,58 @@ describe('transient Gotenberg integration failures', () => {
     expect(pause).toHaveBeenCalledTimes(2)
   })
 
-  it('retries only the LibreOffice route in the integration smoke matrix', async () => {
-    const pause = vi.fn().mockResolvedValue(undefined)
-    const officeConvert = vi
-      .fn()
-      .mockResolvedValueOnce(new Response('LibreOffice temporarily unavailable', { status: 500 }))
-      .mockResolvedValueOnce(new Response('%PDF-', { status: 200 }))
-    const office = await smokeConversion('/forms/libreoffice/convert', officeConvert, { pause })
-    expect(await office.text()).toBe('%PDF-')
-    expect(officeConvert).toHaveBeenCalledTimes(2)
-    expect(pause).toHaveBeenCalledOnce()
+  it.each([
+    { path: '/forms/libreoffice/convert', major: 8 },
+    { path: '/forms/libreoffice/convert', major: 9 },
+    { path: '/forms/pdfengines/convert', major: 8 },
+  ] as const)(
+    'retries the v$major smoke conversion at $path after a transient HTTP 500',
+    async ({ path, major }) => {
+      const pause = vi.fn().mockResolvedValue(undefined)
+      const convert = vi
+        .fn()
+        .mockResolvedValueOnce(new Response('LibreOffice temporarily unavailable', { status: 500 }))
+        .mockResolvedValueOnce(new Response('%PDF-', { status: 200 }))
+      const response = await smokeConversion(path, major, convert, { pause })
+      expect(response.status).toBe(200)
+      expect(await response.text()).toBe('%PDF-')
+      expect(convert).toHaveBeenCalledTimes(2)
+      expect(pause).toHaveBeenCalledWith(1)
+    },
+  )
 
-    const pdfConvert = vi
-      .fn()
-      .mockResolvedValue(new Response('PDF processing failed', { status: 500 }))
-    const pdf = await smokeConversion('/forms/pdfengines/convert', pdfConvert, { pause })
-    expect(pdf.status).toBe(500)
-    expect(pdfConvert).toHaveBeenCalledOnce()
-    expect(pause).toHaveBeenCalledOnce()
-  })
+  it.each([
+    { path: '/forms/pdfengines/convert', major: 9 },
+    { path: '/forms/pdfengines/merge', major: 8 },
+  ] as const)(
+    'returns an HTTP 500 from the v$major smoke conversion at $path after a single attempt',
+    async ({ path, major }) => {
+      const pause = vi.fn().mockResolvedValue(undefined)
+      const convert = vi
+        .fn()
+        .mockResolvedValue(new Response('PDF processing failed', { status: 500 }))
+      const response = await smokeConversion(path, major, convert, { pause })
+      expect(response.status).toBe(500)
+      expect(convert).toHaveBeenCalledOnce()
+      expect(pause).not.toHaveBeenCalled()
+    },
+  )
 
-  it('does not retry a LibreOffice smoke request rejected with HTTP 4xx', async () => {
+  it('returns a v8 PDF/A validation failure after a single attempt', async () => {
     const convert = vi.fn().mockResolvedValue(new Response('Invalid form', { status: 422 }))
     const pause = vi.fn().mockResolvedValue(undefined)
-    const response = await smokeConversion('/forms/libreoffice/convert', convert, { pause })
+    const response = await smokeConversion('/forms/pdfengines/convert', 8, convert, { pause })
     expect(response.status).toBe(422)
     expect(convert).toHaveBeenCalledOnce()
     expect(pause).not.toHaveBeenCalled()
   })
 
-  it('still fails after persistent LibreOffice server errors', async () => {
+  it('returns a persistent v8 PDF/A server error after three attempts', async () => {
     const convert = vi.fn().mockResolvedValue(new Response('Persistent error', { status: 500 }))
     const pause = vi.fn().mockResolvedValue(undefined)
-    const response = await smokeConversion('/forms/libreoffice/convert', convert, { pause })
+    const response = await smokeConversion('/forms/pdfengines/convert', 8, convert, { pause })
     expect(response.status).toBe(500)
+    expect(await response.text()).toBe('Persistent error')
     expect(convert).toHaveBeenCalledTimes(3)
     expect(pause).toHaveBeenCalledTimes(2)
   })

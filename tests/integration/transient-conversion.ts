@@ -33,13 +33,20 @@ export async function retryTransientConversion(
   }
 }
 
-/** Retry transient smoke failures only for LibreOffice, not for unrelated operations. */
+/** Gotenberg 8 also uses LibreOffice for standalone PDF/A and PDF/UA conversion. */
+export function shouldRetrySmokeConversion(path: string, major: 8 | 9): boolean {
+  return (
+    path === '/forms/libreoffice/convert' || (major === 8 && path === '/forms/pdfengines/convert')
+  )
+}
+
 export function smokeConversion(
   path: string,
+  major: 8 | 9,
   convert: () => Promise<Response>,
   options: Parameters<typeof retryTransientConversion>[1] = {},
 ): Promise<Response> {
-  return path === '/forms/libreoffice/convert'
+  return shouldRetrySmokeConversion(path, major)
     ? retryTransientConversion(convert, options)
     : convert()
 }

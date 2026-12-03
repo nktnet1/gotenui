@@ -25,12 +25,17 @@ import { type CallbackReceipt, REMOTE_PDF_FIXTURE_PATH } from './async-fixture-s
 import { integrationContainerLogs } from './container-logs'
 import { integrationSmokeOperations } from './operation-selection'
 import { REMOTE_OVERLAY_PNG } from './overlay-fixture'
-import { retryTransientConversion, smokeConversion } from './transient-conversion'
+import {
+  retryTransientConversion,
+  shouldRetrySmokeConversion,
+  smokeConversion,
+} from './transient-conversion'
 
 const backendUrl = inject('gotenbergTestUrl')
 const testContainerName = inject('gotenbergTestContainerName')
 const testVersion = inject('gotenbergTestVersion')
 const isV9 = testVersion.startsWith('9.')
+const majorVersion = isV9 ? 9 : 8
 const minorVersion = parseGotenbergVersion(testVersion)?.minor ?? 0
 const supportsV91 = isV9 && minorVersion >= 1
 const supportsV92 = isV9 && minorVersion >= 2
@@ -333,11 +338,11 @@ function zipEntries(bytes: Uint8Array): Map<string, Uint8Array> {
 
 // Drive each UI operation through the real server-side proxy into the local Docker instance.
 // No mocks and no network calls to demo.gotenberg.dev are used in this suite.
-test.each(integrationSmokeOperations(isV9 ? 9 : 8))(
+test.each(integrationSmokeOperations(majorVersion))(
   '$id - $path',
   async (operation) => {
     let attempts = 1
-    const response = await smokeConversion(operation.path, () => convert(operation), {
+    const response = await smokeConversion(operation.path, majorVersion, () => convert(operation), {
       onRetry: ({ attempt, status, body, trace }) => {
         attempts = attempt + 1
         console.warn(
@@ -348,10 +353,9 @@ test.each(integrationSmokeOperations(isV9 ? 9 : 8))(
     })
     if (!response.ok) {
       const trace = response.headers.get('gotenberg-trace')
-      const logs =
-        operation.path === '/forms/libreoffice/convert'
-          ? `\nRecent ${testVersion} Gotenberg container logs:\n${await integrationContainerLogs(testContainerName)}`
-          : ''
+      const logs = shouldRetrySmokeConversion(operation.path, majorVersion)
+        ? `\nRecent ${testVersion} Gotenberg container logs:\n${await integrationContainerLogs(testContainerName)}`
+        : ''
       throw new Error(
         `${operation.id}: Gotenberg returned ${response.status} after ${attempts} attempt(s)` +
           `${trace ? ` (trace: ${trace})` : ''}: ${await response.text()}${logs}`,
