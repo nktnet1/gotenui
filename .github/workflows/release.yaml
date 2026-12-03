@@ -51,7 +51,7 @@ jobs:
 
   build:
     name: Build container (${{ matrix.platform }})
-    needs: [verify, ci]
+    needs: [ verify, ci ]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
@@ -116,7 +116,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/digests"
           touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
       - name: Share image digest with publish job
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: digests-${{ matrix.arch }}
           path: ${{ runner.temp }}/digests/*
@@ -125,7 +125,7 @@ jobs:
 
   publish:
     name: Publish multi-platform image to GHCR
-    needs: [verify, build]
+    needs: [ verify, build ]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -159,7 +159,7 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}},enable=${{ needs.verify.outputs.prerelease == 'false' }}
       - name: Download native image digests
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: digests-*
           path: ${{ runner.temp }}/digests
@@ -212,7 +212,7 @@ jobs:
 
   release:
     name: Create draft GitHub Release
-    needs: [verify, publish]
+    needs: [ verify, publish ]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

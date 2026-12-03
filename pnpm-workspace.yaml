@@ -2,3 +2,8 @@ allowBuilds:
   lefthook: true
 minimumReleaseAgeExclude:
   - lucide-react@1.54.0
+permissions:
+  '@tanstack/react-router':
+    skills: false
+  '@tanstack/react-start':
+    skills: false
