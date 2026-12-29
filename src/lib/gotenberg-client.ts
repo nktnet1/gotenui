@@ -4,6 +4,7 @@ import {
   DEFAULT_MARKDOWN_NAME,
   defaultMarkdownTemplate,
   generatedChromiumFilenames,
+  omitMarkdownTemplate,
 } from '#/lib/chromium-documents'
 import {
   CHROMIUM_MEDIA_OPTIONS,
@@ -18,6 +19,7 @@ import {
   fixedRouteResponseTypes,
   isNamedAttachmentResponse,
 } from '#/lib/conversion-response'
+import { isDocumentConversion, isPageInput } from '#/lib/document-formats'
 import {
   CHROMIUM_REMOTE_FILENAME_VERSION_REASON,
   filenameKey,
@@ -25,11 +27,11 @@ import {
   remoteFilenamePlanReason,
 } from '#/lib/file-names'
 import type { GotenbergVersion, SupportedGotenbergMajor } from '#/lib/gotenberg-version'
+import { conversionWarnings } from '#/lib/gotenberg-warnings'
 import { mergeBookmarks, mergeUploadFilename } from '#/lib/merge-order'
 import { encodeOfficialField } from '#/lib/official-form-fields'
 import {
   conversionPipelineResponseTypes,
-  isStandaloneAttachmentExtraction,
   parsePdfPipeline,
   pdfStageAssetNames,
   pipelineResponseTypes,
@@ -237,7 +239,7 @@ export function createGotenbergForm(
     major,
   )
   const form = new FormData()
-  const isChromium = operation.path.startsWith('/forms/chromium/')
+  const pageInput = isPageInput(operation.input)
   const mediaFieldNames = new Set<string>(CHROMIUM_MEDIA_OPTIONS.map((feature) => feature.name))
   for (const [key, value] of Object.entries({ ...payload.fields, ...payload.advanced })) {
     if (mediaFieldNames.has(key)) continue // UI-only controls are encoded as a single JSON object.
@@ -270,14 +272,14 @@ export function createGotenbergForm(
     // Gotenberg 9 parses arbitrary finite degree values itself.
     form.set(
       key,
-      isChromium && key === 'cookies'
+      pageInput && key === 'cookies'
         ? encodeChromiumCookies(encoded)
         : major === 9 && key === 'nativeWatermarkRotateAngle'
           ? encoded
           : encodeOfficialField(definition, encoded),
     )
   }
-  if (isChromium) {
+  if (pageInput) {
     const mediaFeatures = encodeChromiumMediaFeatures(payload.fields)
     if (mediaFeatures) form.set('emulatedMediaFeatures', mediaFeatures)
     else if (typeof payload.advanced.emulatedMediaFeatures === 'string') {
@@ -298,7 +300,7 @@ export function createGotenbergForm(
     const stagesJson =
       operation.id === 'pdf-pipeline' ? payload.fields.stages : payload.conversionStages
     const stages =
-      (supportsFilename || (major === 9 && isChromium)) && typeof stagesJson === 'string'
+      (supportsFilename || (major === 9 && pageInput)) && typeof stagesJson === 'string'
         ? parsePdfPipeline(stagesJson, {
             allowEmpty: operation.id !== 'pdf-pipeline',
             acknowledgedRedaction:
@@ -309,7 +311,7 @@ export function createGotenbergForm(
         : []
     const chromiumNamesAtRisk =
       major === 9 &&
-      isChromium &&
+      pageInput &&
       (generatedChromiumFilenames(operation.input, payload).length > 0 ||
         files.length > 0 ||
         auxiliary.length > 0 ||
@@ -327,7 +329,7 @@ export function createGotenbergForm(
       pinAll:
         chromiumNamesAtRisk || auxiliary.length > 0 || stageFiles.length > 0 || namedArchiveAssets,
       stageAssetNames,
-      protectNamedRemotes: major === 9 && isChromium,
+      protectNamedRemotes: major === 9 && pageInput,
     })
     if (chromiumNamesAtRisk && !supportsFilename) {
       throw new InputError(CHROMIUM_REMOTE_FILENAME_VERSION_REASON, 409)
@@ -362,7 +364,8 @@ export function createGotenbergForm(
       operation.input === 'html'
         ? (payload.source ?? '')
         : (payload.markdownTemplate ?? defaultMarkdownTemplate(markdownNames))
-    form.append('files', new File([html], 'index.html', { type: 'text/html' }))
+    if (!omitMarkdownTemplate(payload))
+      form.append('files', new File([html], 'index.html', { type: 'text/html' }))
     if (operation.input === 'markdown') {
       form.append(
         'files',
@@ -379,7 +382,8 @@ export function createGotenbergForm(
   } else {
     for (const [index, file] of files.entries()) {
       const name =
-        operation.id === 'merge' || (operation.id === 'office-pdf' && payload.fields.merge === true)
+        operation.id === 'merge' ||
+        (isDocumentConversion(operation.input) && payload.fields.merge === true)
           ? mergeUploadFilename(file.name, index, files.length)
           : file.name
       form.append('files', file, name)
@@ -424,6 +428,7 @@ export type ConversionResult =
       name: string
       trace?: string
       remediation?: RemediationReport
+      warnings?: string[]
       /** An extracted file can have a misleading MIME type or no bytes at all. */
       attachment?: true
     }
@@ -560,11 +565,8 @@ export async function convertWithGotenberg(
   // Use that filename even with an explicit outputName: a conversion that asks
   // for report.pdf can legitimately return a ZIP of PDFs or rendered images.
   const fallback = `${operation.id}.${extension}`
-  const extractsAttachment = isStandaloneAttachmentExtraction(
-    operation.id,
-    payload.fields.stages,
-    payload.fields.acknowledgedRedaction === true,
-  )
+  // Only a final reader that can return a lone attachment permits arbitrary named content.
+  const extractsAttachment = allowedTypes.includes('*')
   const filename = downloadFilename(
     safeAttachmentDisposition(
       response.headers.get('content-disposition'),
@@ -572,7 +574,6 @@ export async function convertWithGotenberg(
       type,
       payload.outputName,
       // Only direct attachment results retain their upstream filenames.
-      // Multi-stage and conversion-time extraction return generated archives.
       extractsAttachment,
     ),
     fallback,
@@ -584,6 +585,7 @@ export async function convertWithGotenberg(
     name: filename,
     trace: response.headers.get('Gotenberg-Trace') ?? undefined,
     remediation: readRemediationReport(response.headers),
+    warnings: conversionWarnings(response.headers),
     ...(extractsAttachment ? { attachment: true as const } : {}),
   }
 }

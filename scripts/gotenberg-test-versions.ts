@@ -1,7 +1,7 @@
 /** The only pinned Gotenberg Docker versions used by local tests and CI. */
 export const GOTENBERG_TEST_VERSIONS = {
   v8: '8.40.0',
-  v9: '9.10.0',
+  v9: '9.18.0',
 } as const
 
 export const GOTENBERG_FULL_INTEGRATION_VERSIONS = [
@@ -26,6 +26,14 @@ export const GOTENBERG_COMPATIBILITY_VERSIONS = [
   '9.7.0',
   '9.8.0',
   '9.9.0',
+  '9.10.0',
+  '9.11.0',
+  '9.12.0',
+  '9.13.0',
+  '9.14.0',
+  '9.15.0',
+  '9.16.0',
+  '9.17.0',
 ] as const
 
 export const GOTENBERG_INTEGRATION_VERSIONS = [

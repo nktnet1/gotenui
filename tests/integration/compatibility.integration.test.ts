@@ -110,6 +110,21 @@ test('tracked-change options respect the 9.10 boundary', async () => {
   else await expect(execute()).rejects.toThrow(/9\.10/)
 })
 
+test.skipIf(parsed.major !== 9)('built-in HTML conversion respects the 9.17 boundary', async () => {
+  const execute = () => convert('convert-html', { firstPageNumber: '0', language: 'en-AU' })
+  if (parsed.minor >= 17) await expectPdf(await execute())
+  else await expect(execute()).rejects.toThrow(/9\.17/)
+})
+
+test.skipIf(parsed.major !== 9 || parsed.minor !== 17)(
+  '9.17 rejects RTF on the built-in route',
+  async () => {
+    await expect(
+      convert('convert-documents', {}, [new File(['{\\rtf1 Fixture}'], 'doc.rtf')]),
+    ).rejects.toThrow(/9\.18/)
+  },
+)
+
 test.skipIf(parsed.major !== 9)('large paper sizes respect the 9.5 boundary', async () => {
   const execute = () => convert('html-pdf', { paperSize: 'A2' })
   if (parsed.minor >= 5) await expectPdf(await execute())

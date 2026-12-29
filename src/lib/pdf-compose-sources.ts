@@ -6,7 +6,7 @@ import { InputError } from '#/lib/validation'
 /** A PDF source name as entered in the editor and as sent to Gotenberg. */
 export type PdfComposeInput = { original: string; forwarded: string; sortName?: string }
 
-/** LibreOffice sorts its input documents before adding the .pdf extension. */
+/** Both document converters sort input names before adding the .pdf extension. */
 export function officePdfComposeInput(original: string, forwarded = original): PdfComposeInput {
   return { original: `${original}.pdf`, forwarded: `${forwarded}.pdf`, sortName: forwarded }
 }
@@ -63,13 +63,13 @@ function compareGoStrings(left: string, right: string): number {
 }
 
 /** Mirrors gotenberg.AlphanumericSort, which determines the first merged filename. */
-function compareSourceNames(left: string, right: string): number {
+function compareSourceNames(left: string, right: string, minor = 0): number {
   const a = numberPart(left)
   const b = numberPart(right)
   if (a && b) {
     if (a.prefix && b.prefix) {
       if (a.number !== b.number) return a.number < b.number ? -1 : 1
-      return compareGoStrings(a.rest, b.rest)
+      return compareGoStrings(a.rest, b.rest) || (minor >= 13 ? compareGoStrings(left, right) : 0)
     }
     if (!a.prefix && !b.prefix) {
       const compared = compareGoStrings(a.rest, b.rest)
@@ -78,6 +78,7 @@ function compareSourceNames(left: string, right: string): number {
       // Gotenberg breaks equal suffix numbers by the original filename.
       return compareGoStrings(left, right)
     }
+    if (minor >= 13) return a.prefix ? -1 : 1
     const compared = compareGoStrings(a.rest, b.rest)
     return compared !== 0 ? compared : a.prefix ? -1 : 1
   }
@@ -255,7 +256,10 @@ export function reconcilePdfComposeSources(
     mapBookmarks = false,
     preserveNamedSingleSource = false,
     registrationOrderKnown = false,
+    minor,
   }: {
+    /** Gotenberg 9.13 made numeric filename ordering deterministic. */
+    minor?: number
     inputs: readonly PdfComposeInput[]
     unknownInputs?: boolean
     singleInput?: boolean
@@ -288,9 +292,9 @@ export function reconcilePdfComposeSources(
   // preserves each input's stem, but merge and compose depend on the first
   // actual document and can therefore lose that knowledge.
   let sources: SourceTemplate[] = sourcesKnown
-    ? names.sort((a, b) => compareSourceNames(a.sortName, b.sortName))
+    ? names.sort((a, b) => compareSourceNames(a.sortName, b.sortName, minor))
     : names
-  // FormData.paths starts from a Go map. Distinct names with equivalent
+  // Before 9.13 FormData.paths starts from a Go map. Distinct names with equivalent
   // numeric prefixes can compare equally, so a stable sort does not guarantee
   // their relative order. Mixed prefix/suffix comparisons can also form cycles.
   // Only a first name strictly ordered ahead of all others is predictable.
@@ -299,7 +303,7 @@ export function reconcilePdfComposeSources(
     sourcesKnown &&
     firstName !== undefined &&
     names.slice(1).some(({ sortName }) => {
-      const order = compareSourceNames(firstName.sortName, sortName)
+      const order = compareSourceNames(firstName.sortName, sortName, minor)
       return order > 0 || (order === 0 && firstName.sortName !== sortName)
     })
   const ambiguousFilenameReason =

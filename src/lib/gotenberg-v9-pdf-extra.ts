@@ -109,6 +109,11 @@ export function adaptV9PdfExtra(
   const requirePages = (name: string) => namedPages(pageValue(name), name)
 
   switch (operationId) {
+    case 'clear-metadata':
+      allow()
+      onlyPdfInputs()
+      if (fields.v9DropSignatures === true) form.set('dropSignatures', 'true')
+      return { path: '/forms/pdf/clear-metadata', form }
     case 'compose-pages': {
       allow('paperSize', 'paperWidth', 'paperHeight', 'placements')
       onlyPdfInputs()
@@ -226,7 +231,7 @@ export function adaptV9PdfExtra(
     }
     case 'flatten-transparency':
     case 'autotag':
-      allow()
+      allow(...(operationId === 'flatten-transparency' ? ['failOnLimitReached'] : []))
       onlyPdfInputs()
       stages.push({ op: operationId })
       break
@@ -343,7 +348,7 @@ export function adaptV9PdfExtra(
       })
       break
     case 'render-pages': {
-      allow('pages', 'format', 'dpi', 'quality')
+      allow('pages', 'format', 'dpi', 'quality', 'failOnLimitReached')
       onlyPdfInputs()
       const format = value('format')
       if (!['png', 'jpeg'].includes(format)) throw new InputError('Choose PNG or JPEG rendering.')
@@ -368,6 +373,8 @@ export function adaptV9PdfExtra(
     default:
       throw new InputError(`Unsupported Gotenberg 9 tool: ${operationId}.`, 409)
   }
+  if (fields.failOnLimitReached !== undefined)
+    form.set('failOnLimitReached', String(fields.failOnLimitReached))
   const route = V9_PDF_READ_ROUTES.get(operationId)
   if (route) {
     const openPassword = nonemptyText('password')

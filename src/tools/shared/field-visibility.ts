@@ -8,6 +8,7 @@ import type { FieldDefinition, Operation } from '#/tools/types'
 export function isFieldVisible(
   field: FieldDefinition,
   values: Readonly<Record<string, string | boolean>>,
+  backendVersion?: string,
 ): boolean {
   const condition = field.when
   if (
@@ -21,6 +22,10 @@ export function isFieldVisible(
   }
   if (!condition) return true
   const actual = values[condition.name]
+  if (field.name === 'quality' && field.minGotenberg9 === 1 && actual === 'webp') {
+    const version = parseGotenbergVersion(backendVersion)
+    return version?.major === 9 && version.minor >= 17
+  }
   if (field.name === 'splitSpan') return actual === 'pages' || actual === 'intervals'
   if (field.name === 'ignoreResourceHttpStatusDomains') {
     return typeof actual === 'string' && actual.trim() !== '' && !/^\[\s*\]$/.test(actual.trim())
@@ -76,6 +81,16 @@ export function fieldMinimumVersionReason(
       (minimum.major === 9 && version.major === 8))
   ) {
     return `${field.label} requires Gotenberg ${minimum.major}.${minimum.minor} or newer.`
+  }
+  const bounds = field.boundsBefore917
+  if (
+    bounds &&
+    (version.major === 8 || version.minor < 17) &&
+    value !== undefined &&
+    value !== '' &&
+    (Number(value) < bounds.min || Number(value) > bounds.max)
+  ) {
+    return `${field.label} must be between ${bounds.min} and ${bounds.max} before Gotenberg 9.17.`
   }
   if (field.name === 'pdfa' && value === 'PDF/A-4' && version.major === 8 && version.minor < 39) {
     return 'PDF/A-4 requires Gotenberg 8.39 or newer.'
@@ -141,7 +156,11 @@ export function isConfiguredField(
   field: FieldDefinition,
   value: string | boolean | undefined,
 ): boolean {
-  return value !== undefined && value !== '' && value !== (field.defaultValue ?? false)
+  return (
+    value !== undefined &&
+    value !== '' &&
+    (field.kind === 'optional-boolean' || value !== (field.defaultValue ?? false))
+  )
 }
 
 export function incompatibleOperationFields(
@@ -154,7 +173,8 @@ export function incompatibleOperationFields(
   if (!version || (version.major !== 8 && version.major !== 9)) return []
   return operation.fields.flatMap((field) => {
     const value = values[field.name]
-    if (!isFieldVisible(field, values) || !isConfiguredField(field, value)) return []
+    if (!isFieldVisible(field, values, backendVersion) || !isConfiguredField(field, value))
+      return []
     const reason = legacyStandaloneOverlay
       ? `${field.label} belongs to the Gotenberg 9 overlay editor.`
       : fieldCompatibilityReason(field, backendVersion, value)
@@ -173,7 +193,7 @@ export function activeOperationFields(
       .filter(
         (field) =>
           !fieldCompatibilityReason(field, backendVersion, values[field.name]) &&
-          isFieldVisible(field, values) &&
+          isFieldVisible(field, values, backendVersion) &&
           values[field.name] !== undefined,
       )
       .map((field) => [field.name, values[field.name] as string | boolean]),

@@ -2,7 +2,7 @@
 import { PDF_CONFORMANCE_PROFILES } from '#/lib/pdf-conformance-profiles'
 import { PDF_PAPER_SIZES } from '#/lib/pdf-paper-sizes'
 import { PDF_REWRITING_TOOLS } from '#/lib/pdf-signature-removal'
-import { v9DropSignatures } from '#/tools/shared/fields'
+import { failOnLimitReached, v9DropSignatures } from '#/tools/shared/fields'
 import type { FieldDefinition, Operation } from '#/tools/types'
 
 const pages: FieldDefinition = {
@@ -50,6 +50,13 @@ const tool = (
 })
 
 export const V9_PDF_OPERATIONS: readonly Operation[] = [
+  tool(
+    'clear-metadata',
+    'Clear PDF metadata',
+    'Remove document properties and XMP metadata from one or more PDFs (Gotenberg 9.11+).',
+    [],
+    { path: '/forms/pdf/clear-metadata' },
+  ),
   tool(
     'compose-pages',
     'Compose PDF pages',
@@ -237,7 +244,7 @@ export const V9_PDF_OPERATIONS: readonly Operation[] = [
     'flatten-transparency',
     'Flatten transparency',
     'Replace transparent PDF content with opaque content.',
-    [],
+    [failOnLimitReached],
   ),
   tool('convert-colors', 'Convert PDF colours', 'Convert PDF content to a target colour space.', [
     {
@@ -351,6 +358,7 @@ export const V9_PDF_OPERATIONS: readonly Operation[] = [
     'Render PDF pages',
     'Export pages as PNG or JPEG images (multiple images produce a ZIP).',
     [
+      failOnLimitReached,
       { ...pages, required: false },
       {
         name: 'format',

@@ -129,7 +129,10 @@ export function JobPanel({
       lastDownload.validation.some((report) => !report.compliant || report.totalViolations > 0))
   const remediationWarning = remediationReviewNotice(lastDownload?.remediation)
   const downloadNeedsReview =
-    validationNeedsReview || !!remediationWarning || lastDownload?.webhookNotAccepted
+    validationNeedsReview ||
+    !!lastDownload?.warnings?.length ||
+    !!remediationWarning ||
+    lastDownload?.webhookNotAccepted
   return (
     <div className="space-y-5 lg:sticky lg:top-7 lg:self-start">
       <Card>
@@ -319,6 +322,19 @@ export function JobPanel({
                     >
                       {WEBHOOK_NOT_ACCEPTED_NOTICE}
                     </p>
+                  )}
+                  {!!lastDownload.warnings?.length && (
+                    <div
+                      role="alert"
+                      className="mb-4 rounded-lg border border-amber-500/50 bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-950/30 dark:text-amber-200"
+                    >
+                      <p className="font-semibold">Gotenberg warnings</p>
+                      <ul className="mt-1 list-disc space-y-1 pl-4 [overflow-wrap:anywhere]">
+                        {lastDownload.warnings.map((warning) => (
+                          <li key={warning}>{warning}</li>
+                        ))}
+                      </ul>
+                    </div>
                   )}
                   {remediationWarning && (
                     <p

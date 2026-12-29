@@ -180,6 +180,29 @@ export function pipelineMinimumVersionReason(
     return 'Extraction formats require Gotenberg 9.8 or newer.'
   if (requiresGotenberg99ForCompressStreams(version, stages))
     return 'PDF stream compression control requires Gotenberg 9.9 or newer.'
+  if (version.major === 9) {
+    if (version.minor < 11 && stages.some((stage) => stage.op === 'clear-metadata'))
+      return 'Clearing PDF metadata requires Gotenberg 9.11 or newer.'
+    if (version.minor < 17) {
+      if (
+        stages.some(
+          (stage) =>
+            stage.op === 'optimize' &&
+            (Object.hasOwn(stage, 'imageQuality') || Object.hasOwn(stage, 'maxImageDpi')),
+        )
+      )
+        return 'PDF image quality and DPI controls require Gotenberg 9.17 or newer.'
+      if (stages.some((stage) => stage.op === 'remediate' && Object.hasOwn(stage, 'title')))
+        return 'A remediation title requires Gotenberg 9.17 or newer.'
+      if (
+        stages[0]?.op === 'decrypt' &&
+        stages.some(({ op }) => op === 'sign' || op === 'timestamp')
+      )
+        return 'Signing or timestamping after decryption requires Gotenberg 9.17 or newer.'
+    }
+    if (version.minor < 18 && stages.some((stage) => Object.hasOwn(stage, 'dropPdf')))
+      return 'Omitting PDFs with dropPdf requires Gotenberg 9.18 or newer.'
+  }
   if (version.major === 9 && version.minor < 2 && stagesUseGotenberg92PageSyntax(stages))
     return 'Page exclusions and open-ended ranges require Gotenberg 9.2 or newer.'
   return null

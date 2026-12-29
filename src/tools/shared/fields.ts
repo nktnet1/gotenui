@@ -24,7 +24,7 @@ export const paperSize: FieldDefinition = {
     'Gotenberg 9 only. A0, A1 and A2 require 9.5+. Custom dimensions override this preset.',
 }
 
-/** Gotenberg 9 LibreOffice accepts dimensions in addition to named paper sizes. */
+/** Both document converters accept dimensions in addition to named paper sizes. */
 export const officePaperDimensions: FieldDefinition[] = [
   {
     name: 'paperWidth',
@@ -110,11 +110,22 @@ export const v9PdfuaProfile: FieldDefinition = {
 /** Gotenberg 9 remediation settings, available for every remediate stage. */
 export const v9RemediationFields: FieldDefinition[] = [
   {
+    name: 'v9Title',
+    label: 'Fallback document title',
+    kind: 'text',
+    supportedGotenbergMajors: [9],
+    minGotenbergMinor: 17,
+    advanced: true,
+    description:
+      'Gotenberg 9.17+ uses this title when the PDF has none. PDF/UA requires both a title and a language.',
+  },
+  {
     name: 'v9Language',
     label: 'Document language',
     kind: 'text',
     placeholder: 'en-AU',
-    description: 'Optional document language for PDF/A, PDF/UA or Factur-X remediation.',
+    description:
+      'Use a language tag such as en-AU if the source lacks a language. PDF/UA requires one.',
     supportedGotenbergMajors: [9],
     advanced: true,
   },
@@ -152,7 +163,47 @@ export const v9OfficePdfaMethod: FieldDefinition = {
     'Native export supports PDF/A-1b, 2b, 3b, 4 and PDF/UA-1 when no PDF processing follows. Merge, split and custom stages require remediation after document edits and before signatures; PDF/A-4 with PDF/UA also requires remediation.',
 }
 
+export const failOnLimitReached: FieldDefinition = {
+  name: 'failOnLimitReached',
+  label: 'Fail when a limit reduces output quality',
+  kind: 'toggle',
+  supportedGotenbergMajors: [9],
+  minGotenbergMinor: 17,
+  advanced: true,
+  description: 'Gotenberg 9.17+. Refuse pictures reduced or skipped because of server limits.',
+}
+
+export const failOnMissingFonts: FieldDefinition = {
+  name: 'failOnMissingFonts',
+  label: 'Fail on missing fonts',
+  kind: 'toggle',
+  supportedGotenbergMajors: [9],
+  minGotenbergMinor: 17,
+  advanced: true,
+  description: 'Stop with a list of missing fonts when a replacement could change the layout.',
+}
+
 export const chromiumWait: FieldDefinition[] = [
+  {
+    name: 'timezone',
+    label: 'Time zone',
+    kind: 'text',
+    placeholder: 'Australia/Sydney',
+    advanced: true,
+    supportedGotenbergMajors: [9],
+    minGotenbergMinor: 17,
+    description: 'Gotenberg 9.17+. Set an IANA time zone for dates and times in page scripts.',
+  },
+  {
+    name: 'locale',
+    label: 'Browser locale',
+    kind: 'text',
+    placeholder: 'en-AU',
+    advanced: true,
+    supportedGotenbergMajors: [9],
+    minGotenbergMinor: 17,
+    description: 'Gotenberg 9.17+. Set the language and region for date and number formatting.',
+  },
   {
     name: 'waitDelay',
     label: 'Wait before rendering',
@@ -322,6 +373,7 @@ export const officeOutput: FieldDefinition[] = [
 ]
 
 export const chromiumReliability: FieldDefinition[] = [
+  { ...failOnMissingFonts, section: 'reliability' },
   {
     name: 'failOnHttpStatusCodes',
     label: 'Fail on page HTTP statuses',
@@ -357,6 +409,18 @@ export const chromiumReliability: FieldDefinition[] = [
     section: 'reliability',
   },
   {
+    name: 'ignoreResourceLoadingFailedDomains',
+    label: 'Ignore load failures on these domains',
+    kind: 'hostnames',
+    section: 'reliability',
+    placeholder: 'analytics.example.com, cdn.example.com',
+    when: { name: 'failOnResourceLoadingFailed', equals: true },
+    supportedGotenbergMajors: [9],
+    minGotenbergMinor: 13,
+    description:
+      'Gotenberg 9.13+. Includes subdomains. This leaves the main page and HTTP status checks in effect.',
+  },
+  {
     name: 'failOnConsoleExceptions',
     label: 'Fail on browser console exceptions',
     kind: 'toggle',
@@ -390,6 +454,18 @@ export const chromiumReliability: FieldDefinition[] = [
 ]
 
 export const chromePdf: FieldDefinition[] = [
+  {
+    name: 'deviceScaleFactor',
+    label: 'PDF device scale factor',
+    kind: 'number',
+    min: 0,
+    max: 10,
+    supportedGotenbergMajors: [9],
+    minGotenbergMinor: 17,
+    advanced: true,
+    description:
+      'Gotenberg 9.17+. Set the pixel density Chromium uses before printing. Higher values use more memory.',
+  },
   paperSize,
   {
     name: 'paperWidth',
@@ -491,8 +567,9 @@ export const screenshot: FieldDefinition[] = [
     kind: 'number',
     integer: true,
     defaultValue: '800',
-    min: 1,
-    max: 10000,
+    min: 0,
+    max: 10_000_000,
+    boundsBefore917: { min: 1, max: 10000 },
   },
   {
     name: 'height',
@@ -500,8 +577,9 @@ export const screenshot: FieldDefinition[] = [
     kind: 'number',
     integer: true,
     defaultValue: '600',
-    min: 1,
-    max: 10000,
+    min: 0,
+    max: 10_000_000,
+    boundsBefore917: { min: 1, max: 10000 },
   },
   {
     name: 'format',
@@ -515,22 +593,23 @@ export const screenshot: FieldDefinition[] = [
     label: 'Pixel density',
     kind: 'number',
     placeholder: '1 (default)',
-    min: 0.1,
-    max: 5,
+    min: 0,
+    boundsBefore917: { min: 0.1, max: 5 },
     advanced: true,
   },
   {
     name: 'quality',
     label: 'JPEG quality',
     kind: 'number',
-    placeholder: '100 (default)',
+    placeholder: 'Default',
     integer: true,
     min: 0,
     minGotenberg9: 1,
     max: 100,
     advanced: true,
     when: { name: 'format', equals: 'jpeg' },
-    description: 'Image compression quality for JPEG screenshots.',
+    description:
+      'JPEG defaults to 100. On Gotenberg 9.17+, WebP uses Chromium’s default unless set.',
   },
   {
     name: 'optimizeForSpeed',

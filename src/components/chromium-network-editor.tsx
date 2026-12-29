@@ -10,12 +10,14 @@ export type CookieRow = ChromiumCookie & { id: number }
 export type HeaderRow = ChromiumResourceHeader & { id: number }
 
 export function ChromiumNetworkEditor({
+  builtIn = false,
   cookies,
   onCookiesChange,
   headers,
   onHeadersChange,
   newId,
 }: {
+  builtIn?: boolean
   cookies: CookieRow[]
   onCookiesChange: (cookies: CookieRow[]) => void
   headers: HeaderRow[]
@@ -32,12 +34,14 @@ export function ChromiumNetworkEditor({
     <section className="space-y-5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4">
       <div>
         <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-100">
-          Chromium website authentication
+          {builtIn ? 'Resource authentication' : 'Chromium website authentication'}
         </h3>
         <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">
-          Optional cookies and resource headers are sent by Chromium to the pages and assets it
-          loads, not as HTTP headers from the browser to Gotenberg. Gotenberg controls outbound URL
-          access. Keep credentials scoped to the intended host and use HTTPS.
+          {builtIn
+            ? 'The built-in converter sends these cookies and headers when loading resources.'
+            : 'Chromium sends these cookies and headers when loading pages and assets.'}{' '}
+          Gotenberg controls outbound URL access. Keep credentials scoped to the intended host and
+          use HTTPS.
         </p>
       </div>
       <div className="space-y-3">

@@ -52,6 +52,7 @@ import {
 } from '#/lib/chromium-documents'
 import { chromiumNetworkFields } from '#/lib/chromium-network'
 import type { ConnectionChoice } from '#/lib/connection-profiles'
+import { documentExtensions, isDocumentConversion, isPageInput } from '#/lib/document-formats'
 import {
   conversionBinaryPreviewAllowed,
   conversionTextPreview,
@@ -125,7 +126,7 @@ const EXAMPLE_MARKDOWN = `# Hello from Gotenui
 Turn plain text into beautiful, portable documents.
 
 - **Write** your content in Markdown
-- **Render** with Chromium
+- **Render** with Gotenberg
 - **Download** the result
 
 > Your documents, your infrastructure.`
@@ -168,7 +169,9 @@ export function Workbench({
   const [fields, setFields] = useState<Record<string, string | boolean>>(() =>
     operationDefaults(operation),
   )
-  const [source, setSource] = useState(EXAMPLE_HTML)
+  const [source, setSource] = useState(
+    operation.input === 'markdown' ? EXAMPLE_MARKDOWN : EXAMPLE_HTML,
+  )
   const htmlImport = useRef(new LatestFileImport())
   const [markdownName, setMarkdownName] = useState(DEFAULT_MARKDOWN_NAME)
   const [markdownFiles, setMarkdownFiles] = useState<MarkdownSource[]>([])
@@ -279,7 +282,10 @@ export function Workbench({
     (field) => field.name === 'metadata' && fieldSupportsBackend(field, backendVersion),
   )
   const hasBookmarksEditor = operation.fields.some(
-    (field) => field.name === 'bookmarks' && fieldSupportsBackend(field, backendVersion),
+    (field) =>
+      field.name === 'bookmarks' &&
+      field.kind === 'json' &&
+      fieldSupportsBackend(field, backendVersion),
   )
   const hasPdfStructureEditor = hasMetadataEditor || hasBookmarksEditor || operation.id === 'embed'
   const layoutMajor = parseGotenbergVersion(backendVersion)?.major
@@ -295,7 +301,7 @@ export function Workbench({
           !field.advanced &&
           fieldSupportsBackend(field, backendVersion) &&
           !field.section &&
-          isFieldVisible(field, fields) &&
+          isFieldVisible(field, fields, backendVersion) &&
           !(field.customEditor && field.kind === 'json') &&
           !(operation.id === 'embed' && field.name === 'embedsMetadata') &&
           !(
@@ -311,10 +317,21 @@ export function Workbench({
           fieldSupportsBackend(field, backendVersion) &&
           !field.customEditor &&
           !field.section &&
-          isFieldVisible(field, fields) &&
+          isFieldVisible(field, fields, backendVersion) &&
           !(operation.id === 'embed' && field.name === 'embedsMetadata'),
       )
+  const builtIn = operation.path.startsWith('/forms/convert')
   const featureSections = [
+    {
+      key: 'spreadsheet',
+      title: 'Spreadsheets, CSV & TSV',
+      description: 'Choose sheets, page layout and how to read delimited data.',
+    },
+    {
+      key: 'presentation',
+      title: 'Presentations',
+      description: 'Arrange slides and include presenter notes.',
+    },
     {
       key: 'watermark',
       title: 'Native LibreOffice watermark',
@@ -332,7 +349,7 @@ export function Workbench({
     },
     {
       key: 'rendering',
-      title: 'Browser appearance & accessibility',
+      title: builtIn ? 'CSS media features' : 'Browser appearance & accessibility',
       description: 'Emulate colour scheme, high contrast, reduced motion and display gamut.',
     },
     {
@@ -341,14 +358,15 @@ export function Workbench({
       description: 'Detect missing resources, failed HTTP responses and JavaScript errors.',
     },
   ] as const
-  const hasUpload = operation.input === 'pdf' || operation.input === 'office'
+  const documents = isDocumentConversion(operation.input)
+  const hasUpload = operation.input === 'pdf' || documents
   const isSourceEditor = operation.input === 'html' || operation.input === 'markdown'
   const sourceExtension = operation.input === 'html' ? 'HTML' : 'Markdown'
   const operationHasFileAssets = isSourceEditor
-  const hasPdfHeaderFooter = ['url-pdf', 'html-pdf', 'markdown-pdf'].includes(operation.id)
+  const hasPdfHeaderFooter = isPageInput(operation.input) && operation.output === 'pdf'
   const hasPostProcessing = PDF_POST_PROCESS_IDS.has(operation.id) && isV8
   const supportsConversionPipeline = isV9 && operation.output === 'pdf' && operation.input !== 'pdf'
-  const hasChromiumNetwork = operation.path.startsWith('/forms/chromium/')
+  const hasChromiumNetwork = isPageInput(operation.input)
   const compatibility = draftCompatibility(operation, fields, verifiedVersion, {
     legacyStandaloneOverlay: v8StandaloneOverlay,
     acceptsPostProcess: v8StandaloneOverlay || hasPostProcessing,
@@ -366,6 +384,8 @@ export function Workbench({
   const chromiumResourceNames = hasChromiumNetwork
     ? [
         ...generatedChromiumFilenames(operation.input, {
+          operation: operation.id,
+          markdownTemplate: markdownTemplate ?? undefined,
           markdownName,
           markdownFiles,
           headerHtml: hasPdfHeaderFooter ? headerHtml || undefined : undefined,
@@ -444,9 +464,9 @@ export function Workbench({
         acknowledgedRedaction: acknowledgedConversionRedaction,
         backendVersion,
         documentNames: files.map(({ name }) => name),
-        documentKind: operation.id === 'office-pdf' ? 'office' : 'single',
+        documentKind: isDocumentConversion(operation.input) ? operation.input : 'single',
         chromiumResourceNames,
-        builtInMerge: operation.id === 'office-pdf' && fields.merge === true,
+        builtInMerge: documents && fields.merge === true,
         splitMode: typeof fields.splitMode === 'string' ? fields.splitMode : undefined,
         splitSpan: typeof fields.splitSpan === 'string' ? fields.splitSpan : undefined,
         splitUnify: fields.splitUnify === true,
@@ -460,7 +480,7 @@ export function Workbench({
   }
   const docsUrl =
     isV9 && operation.input === 'pdf'
-      ? `https://gotenberg.dev/docs/pdf/${operation.id === 'extract-attachments' ? 'attachments' : operation.id === 'extract-text' ? 'pages' : operation.id === 'metadata-read' ? 'metadata' : operation.id === 'bookmarks-read' ? 'bookmarks' : 'pipe'}`
+      ? `https://gotenberg.dev/docs/pdf/${operation.id === 'extract-attachments' ? 'attachments' : operation.id === 'extract-text' ? 'pages' : operation.id === 'metadata-read' || operation.id === 'clear-metadata' ? 'metadata' : operation.id === 'bookmarks-read' ? 'bookmarks' : 'pipe'}`
       : `https://gotenberg.dev/docs/${operation.docs}`
 
   const cancelStructureRead = () => {
@@ -470,7 +490,19 @@ export function Workbench({
   }
   const updateField = (name: string, value: string | boolean) => {
     if (name === 'metadata' || name === 'bookmarks') cancelStructureRead()
-    setFields((current) => ({ ...current, [name]: value }))
+    // Kind-specific switches default to false. Clearing them must also work after
+    // replacing a spreadsheet or presentation with a different kind of document.
+    const field = operation.fields.find((item) => item.name === name)
+    const clear =
+      value === false &&
+      field?.kind === 'toggle' &&
+      !field.defaultValue &&
+      (operation.input === 'documents' || field.section === 'spreadsheet')
+    setFields((current) => {
+      const next = { ...current, [name]: value }
+      if (clear) delete next[name]
+      return next
+    })
   }
   const updateAux = (selected: File[]) => {
     setAuxFiles(selected)
@@ -696,6 +728,7 @@ export function Workbench({
         preview,
         trace,
         remediation,
+        warnings: result.warnings,
         validation,
       })
       const anchor = document.createElement('a')
@@ -726,6 +759,8 @@ export function Workbench({
         toast.warning(
           'PDF validation response could not be summarised. Review the downloaded JSON.',
         )
+      } else if (result.warnings?.length) {
+        toast.warning(`Gotenberg generated ${name} with warnings. Review the download details.`)
       } else if (remediationReviewNotice(remediation)) {
         toast.warning(`Gotenberg generated ${name}, but ${remediationReviewNotice(remediation)}`)
       } else toast.success(`${name} is ready to download`)
@@ -862,7 +897,11 @@ export function Workbench({
             {hasUpload && (
               <UploadZone
                 label={
-                  operation.input === 'pdf' ? 'Upload PDF documents' : 'Upload Office documents'
+                  operation.input === 'pdf'
+                    ? 'Upload PDF documents'
+                    : builtIn
+                      ? 'Upload documents or pictures'
+                      : 'Upload Office documents'
                 }
                 description={
                   operation.id === 'merge'
@@ -871,7 +910,9 @@ export function Workbench({
                       : 'Select at least two PDFs. Gotenui prefixes uploaded filenames to preserve the order shown below.'
                     : operation.input === 'pdf'
                       ? 'Select PDF files to process. Multiple files may produce a ZIP archive.'
-                      : 'Documents, slides, spreadsheets, drawings and images supported by Gotenberg.'
+                      : builtIn
+                        ? 'Word, Excel, PowerPoint, OpenDocument, CSV, TSV, text and pictures. Gotenberg 9.18+ adds RTF, EPUB, email and metafiles. Email attachments are embedded in the PDF.'
+                        : 'Documents, slides, spreadsheets, drawings and images supported by Gotenberg.'
                 }
                 files={files}
                 onChange={(nextFiles) => {
@@ -881,32 +922,35 @@ export function Workbench({
                 accept={
                   operation.input === 'pdf'
                     ? '.pdf,application/pdf'
-                    : officeAcceptForVersion(backendVersion)
+                    : builtIn
+                      ? [...documentExtensions(parseGotenbergVersion(backendVersion)?.minor)].join(
+                          ',',
+                        )
+                      : officeAcceptForVersion(backendVersion)
                 }
                 multiple={true}
-                reorder={
-                  operation.id === 'merge' ||
-                  (operation.id === 'office-pdf' && fields.merge === true)
-                }
+                reorder={operation.id === 'merge' || (documents && fields.merge === true)}
                 allowDuplicateNames={
-                  (isV9 && (operation.input === 'pdf' || operation.input === 'office')) ||
+                  (isV9 && hasUpload) ||
                   operation.id === 'merge' ||
-                  (operation.id === 'office-pdf' && fields.merge === true)
+                  (documents && fields.merge === true)
                 }
               />
             )}
             {canUploadArchives && (
               <UploadZone
                 label={
-                  operation.input === 'office'
-                    ? 'Office ZIP archives'
+                  documents
+                    ? builtIn
+                      ? 'Document ZIP archives'
+                      : 'Office ZIP archives'
                     : operation.input === 'pdf'
                       ? 'PDF ZIP archives'
                       : 'Asset ZIP archives'
                 }
                 description={
-                  operation.input === 'office'
-                    ? 'ZIP archives of Office documents and any named PDF stage assets. Gotenberg extracts the inputs and enforces expansion limits; multiple outputs may return as a ZIP.'
+                  documents
+                    ? 'ZIP archives of supported documents and named PDF stage assets. Multiple outputs may return as a ZIP.'
                     : operation.input === 'pdf'
                       ? 'ZIP archives of PDFs and, for the pipeline, referenced stage assets. PDFs inside archives count as input documents. Gotenberg enforces extraction limits.'
                       : 'Optional ZIP archives of named assets used by this route or conversion pipeline. HTML/Markdown assets must not shadow index.html, header.html or footer.html.'
@@ -949,13 +993,16 @@ export function Workbench({
                 )}
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   {operation.input === 'html'
-                    ? 'HTML renders with Chromium, including inline CSS and scripts.'
+                    ? builtIn
+                      ? 'The built-in converter prints static HTML and CSS. Use Chromium for pages that need JavaScript.'
+                      : 'HTML renders with Chromium, including inline CSS and scripts.'
                     : 'Edit this Markdown document, then add more named sources or customize its HTML template below.'}
                 </p>
               </div>
             )}
             {operation.input === 'markdown' && (
               <MarkdownAssetsEditor
+                direct={builtIn}
                 primaryName={markdownName}
                 onPrimaryNameChange={setMarkdownName}
                 sources={markdownFiles}
@@ -1030,6 +1077,7 @@ export function Workbench({
             ) : null}
             {operation.id === 'pdf-pipeline' && (
               <PdfPipelineBuilder
+                backendVersion={backendVersion}
                 key={operation.id}
                 value={String(fields.stages ?? '')}
                 onChange={(value) => updateField('stages', value)}
@@ -1115,6 +1163,7 @@ export function Workbench({
             )}
             {hasPdfHeaderFooter && (
               <ChromiumPdfAssets
+                builtIn={builtIn}
                 headerHtml={headerHtml}
                 footerHtml={footerHtml}
                 onHeaderChange={setHeaderHtml}
@@ -1129,7 +1178,7 @@ export function Workbench({
                       PDF processing after conversion (Gotenberg 9)
                     </h3>
                     <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">
-                      Apply ordered PDF stages in the same conversion request. Office merge and
+                      Apply ordered PDF stages in the same conversion request. Document merge and
                       split controls run first; automatic PDF/A remediation runs last. Gotenberg 8
                       retains its separate post-processing controls.
                     </p>
@@ -1150,6 +1199,7 @@ export function Workbench({
                 {conversionStages && (
                   <div className="space-y-4">
                     <PdfPipelineBuilder
+                      backendVersion={backendVersion}
                       value={conversionStages}
                       onChange={setConversionStages}
                       acknowledgedRedaction={acknowledgedConversionRedaction}
@@ -1207,7 +1257,7 @@ export function Workbench({
                   <div className="space-y-4 border-t border-slate-200 px-4 py-4 dark:border-slate-700">
                     <div className="grid gap-4 sm:grid-cols-2">
                       {items
-                        .filter((field) => isFieldVisible(field, fields))
+                        .filter((field) => isFieldVisible(field, fields, backendVersion))
                         .map((field) => (
                           <FieldControl
                             key={field.name}
@@ -1272,6 +1322,7 @@ export function Workbench({
                 )}
                 {hasChromiumNetwork && (
                   <ChromiumNetworkEditor
+                    builtIn={builtIn}
                     cookies={cookies}
                     onCookiesChange={setCookies}
                     headers={resourceHeaders}
@@ -1439,6 +1490,7 @@ export function Workbench({
         archives={canUploadArchives ? archives : []}
         stageFiles={supportsConversionPipeline ? conversionStageFiles : []}
         documentText={generatedChromiumText(operation.input, {
+          operation: operation.id,
           source: isSourceEditor ? source : undefined,
           markdownName,
           markdownFiles: operation.input === 'markdown' ? markdownFiles : undefined,

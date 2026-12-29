@@ -2,7 +2,9 @@
 
 Gotenui needs a running **Gotenberg 8.x or 9.x** instance and a server runtime for its same-origin API proxy. The UI detects the upstream version and selects the appropriate conversion adapter. The UI alone cannot make conversions.
 
-Gotenberg **8.39.0+** is recommended for the latest conversion controls and security fixes. PDF/A-4 and Chromium console-message checks require 8.39, while LibreOffice tagged PDF export requires 8.38. The example Compose configuration pins 8.39.0 for reproducibility; update the image tag as security releases arrive.
+The example Compose configuration pins the full **Gotenberg 9.18.0** image. Use it for the built-in converters, Chromium, LibreOffice and PDF tools together. The slim image provides the built-in converters and PDF tools only. If an attempted conversion returns 404, check the image and the server’s `API_DISABLE` settings.
+
+For an existing Gotenberg 8 deployment, PDF/A-4 and Chromium console-message checks require 8.39, while LibreOffice tagged PDF export requires 8.38.
 
 ### Securing untrusted conversions
 

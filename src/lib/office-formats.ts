@@ -28,12 +28,21 @@ export const OFFICE_V9_EXTENSIONS = OFFICE_EXTENSIONS.filter(
 ).sort()
 export const OFFICE_V9_ACCEPT = OFFICE_V9_EXTENSIONS.join(',')
 export const OFFICE_V9_EXTENSION_SET: ReadonlySet<string> = new Set(OFFICE_V9_EXTENSIONS)
+const office917 = new Set([...OFFICE_V9_EXTENSIONS, '.tsv'])
+const officeUnion = new Set([...OFFICE_EXTENSIONS, '.tsv'])
 /** An unknown version uses the union until the proxy has verified /version. */
-export function officeExtensionSetForMajor(major?: SupportedGotenbergMajor): ReadonlySet<string> {
-  return major === 9 ? OFFICE_V9_EXTENSION_SET : OFFICE_EXTENSION_SET
+export function officeExtensionSetForMajor(
+  major?: SupportedGotenbergMajor,
+  minor = 18,
+): ReadonlySet<string> {
+  if (major === 9) return minor >= 17 ? office917 : OFFICE_V9_EXTENSION_SET
+  return major === 8 ? OFFICE_EXTENSION_SET : officeUnion
 }
 
 /** The file picker follows the selected connection; a server-side check is still required. */
 export function officeAcceptForVersion(version?: string): string {
-  return parseGotenbergVersion(version)?.major === 9 ? OFFICE_V9_ACCEPT : OFFICE_ACCEPT
+  const parsed = parseGotenbergVersion(version)
+  return parsed?.major === 9
+    ? [...officeExtensionSetForMajor(9, parsed.minor)].join(',')
+    : OFFICE_ACCEPT
 }

@@ -14,6 +14,7 @@ import { readMarkdownSources } from '#/lib/markdown-source-import'
 export type MarkdownSource = { id: number; name: string; content: string }
 
 type Props = {
+  direct?: boolean
   primaryName: string
   onPrimaryNameChange: (name: string) => void
   sources: MarkdownSource[]
@@ -24,6 +25,7 @@ type Props = {
 }
 
 export function MarkdownAssetsEditor({
+  direct = false,
   primaryName,
   onPrimaryNameChange,
   sources,
@@ -50,6 +52,7 @@ export function MarkdownAssetsEditor({
     onCustomTemplateChange(html)
   }
   const names = [primaryName, ...sources.map((file) => file.name)]
+  const standalone = direct && !sources.length && customTemplate === null
   const autoTemplate = defaultMarkdownTemplate(names)
   const update = (id: number, change: Partial<MarkdownSource>) =>
     updateSources(sources.map((file) => (file.id === id ? { ...file, ...change } : file)))
@@ -94,8 +97,9 @@ export function MarkdownAssetsEditor({
           Markdown documents and template
         </h3>
         <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">
-          Gotenberg renders Markdown files in the order of the toHTML calls in index.html. Generated
-          templates follow the source order shown here; custom templates control their own order.
+          {standalone
+            ? 'One Markdown file converts directly. Add another source to generate index.html or customise the template below.'
+            : 'Gotenberg renders Markdown in the order of the toHTML calls in index.html. Generated templates follow the source order.'}
         </p>
       </div>
       <div className="space-y-2">
@@ -211,16 +215,18 @@ export function MarkdownAssetsEditor({
                 variant="outline"
                 onClick={() => updateTemplate(null)}
               >
-                <RotateCcw className="size-3.5" /> Use generated template
+                <RotateCcw className="size-3.5" />{' '}
+                {direct && !sources.length ? 'Use Markdown alone' : 'Use generated template'}
               </Button>
             )}
           </div>
         </div>
         <Textarea
           id="markdown-template"
-          rows={11}
+          rows={standalone ? 2 : 11}
           spellCheck={false}
-          value={customTemplate ?? autoTemplate}
+          value={standalone ? '' : (customTemplate ?? autoTemplate)}
+          placeholder={standalone ? 'No template will be uploaded.' : undefined}
           readOnly={customTemplate === null}
           onChange={(event) => updateTemplate(event.target.value)}
           className="font-mono text-xs"

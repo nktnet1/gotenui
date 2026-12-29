@@ -58,6 +58,7 @@ export function adaptPdfForm(
   auxiliary: readonly File[],
   archives: readonly File[] = [],
   archiveEntryNames: readonly string[] = [],
+  minor?: number,
 ): { path: string; form: FormData } {
   if (major === 8) {
     if (V9_PDF_IDS.has(operation.id) || operation.id === 'pdf-pipeline') {
@@ -94,7 +95,7 @@ export function adaptPdfForm(
     return { path: operation.path, form: legacy }
   }
   if (operation.id === 'pdf-pipeline') {
-    return adaptPdfPipeline(payload, legacy, auxiliary, archives, archiveEntryNames)
+    return adaptPdfPipeline(payload, legacy, auxiliary, archives, archiveEntryNames, minor)
   }
   const extra = adaptV9PdfExtra(
     operation.id,
@@ -202,7 +203,7 @@ export function adaptPdfForm(
     permitted('optimizeImages', 'imageQuality')
     if (fields.optimizeImages === true || optional('imageQuality')) {
       throw new InputError(
-        'Gotenberg 9 only supports lossless PDF optimization; remove the v8 JPEG quality settings.',
+        'Remove the v8 JPEG settings. Use an optimize stage for image compression on Gotenberg 9.17+.',
       )
     }
   }
@@ -318,6 +319,8 @@ export function adaptPdfForm(
     case 'optimize': {
       permitted(
         'imageQuality',
+        'v9ImageQuality',
+        'v9MaxImageDpi',
         'v9ObjectStreams',
         'v9Dedup',
         'v9RecompressImages',
@@ -326,10 +329,12 @@ export function adaptPdfForm(
       )
       if (optional('imageQuality')) {
         throw new InputError(
-          'Gotenberg 9 optimization is lossless; its PDF pipeline has no image quality slider.',
+          'Use the Gotenberg 9.17+ JPEG image quality control for v9 optimization.',
         )
       }
-      const options: Record<string, boolean> = {}
+      const options: Record<string, boolean | number> = {}
+      if (optional('v9ImageQuality')) options.imageQuality = Number(fields.v9ImageQuality)
+      if (optional('v9MaxImageDpi')) options.maxImageDpi = Number(fields.v9MaxImageDpi)
       for (const [name, option] of Object.entries({
         v9ObjectStreams: 'objectStreams',
         v9Dedup: 'dedup',

@@ -1,3 +1,4 @@
+import { failOnLimitReached } from '#/tools/shared/fields'
 import type { Operation } from '#/tools/types'
 
 /** A single ordered Gotenberg 9 PDF pipeline; Gotenberg 8 tools are unchanged. */
@@ -14,6 +15,7 @@ export const operation: Operation = {
   multiple: true,
   featured: true,
   fields: [
+    failOnLimitReached,
     {
       name: 'stages',
       label: 'Ordered PDF stages',

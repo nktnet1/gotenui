@@ -6,6 +6,7 @@ export type FieldKind =
   | 'number'
   | 'select'
   | 'toggle'
+  | 'optional-boolean'
   | 'json'
   | 'password'
   | 'http-codes'
@@ -15,7 +16,7 @@ export type FieldKind =
 
 export type OperationGroup = 'Convert' | 'Capture' | 'PDF tools'
 
-export type InputKind = 'url' | 'html' | 'markdown' | 'office' | 'pdf'
+export type InputKind = 'url' | 'html' | 'markdown' | 'office' | 'documents' | 'pdf'
 
 export type FieldDefinition = {
   name: string
@@ -31,13 +32,21 @@ export type FieldDefinition = {
   options?: readonly string[]
   min?: number
   minGotenberg9?: number
+  boundsBefore917?: { min: number; max: number }
   max?: number
   integer?: boolean
   optionLabels?: Readonly<Record<string, string>>
   customEditor?: boolean
   minGotenbergMinor?: number
   supportedGotenbergMajors?: readonly SupportedGotenbergMajor[]
-  section?: 'processing' | 'compression' | 'reliability' | 'rendering' | 'watermark'
+  section?:
+    | 'processing'
+    | 'compression'
+    | 'reliability'
+    | 'rendering'
+    | 'watermark'
+    | 'spreadsheet'
+    | 'presentation'
   when?: { name: string; equals: string | boolean }
 }
 

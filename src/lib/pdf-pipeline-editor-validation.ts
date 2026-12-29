@@ -58,7 +58,7 @@ export function pdfPipelineEditorError(
     backendVersion?: string
     /** Source uploads, as opposed to separately uploaded stage assets. */
     documentNames?: readonly string[]
-    documentKind?: 'office' | 'pdf' | 'single'
+    documentKind?: 'office' | 'documents' | 'pdf' | 'single'
     /** Generated Chromium files and ordinary auxiliary uploads. */
     chromiumResourceNames?: readonly string[]
     builtInMerge?: boolean
@@ -72,7 +72,8 @@ export function pdfPipelineEditorError(
   },
 ): string | null {
   try {
-    const conversionMode = documentKind === 'office' || documentKind === 'single'
+    const multipleDocuments = documentKind === 'office' || documentKind === 'documents'
+    const conversionMode = multipleDocuments || documentKind === 'single'
     const parsed = parsePdfPipeline(stages, { allowEmpty: conversionMode, acknowledgedRedaction })
     const version = parseGotenbergVersion(backendVersion)
     const localNames = documentNames ?? []
@@ -101,7 +102,7 @@ export function pdfPipelineEditorError(
     if (filenameReason) return filenameReason
     const remoteFilenames = filenamePlan.map(({ name }) => name)
     if (
-      (documentKind === 'pdf' || documentKind === 'office') &&
+      (documentKind === 'pdf' || multipleDocuments) &&
       version?.major === 9 &&
       version.minor >= 2 &&
       !archivesPresent &&
@@ -139,7 +140,7 @@ export function pdfPipelineEditorError(
     // Archives can change the reserved names used for merge renaming, but
     // cannot remove collisions involving already-known unrenamed uploads.
     const knownForwarded = archivesPresent && numbersInputs ? [] : forwarded
-    if (documentKind === 'pdf' || documentKind === 'office') {
+    if (documentKind === 'pdf' || multipleDocuments) {
       validatePipelineSourceUploads(parsed, knownForwarded, remoteFilenames)
     }
     const remoteNames = remoteStageAssets(
@@ -187,9 +188,7 @@ export function pdfPipelineEditorError(
       )
       const unknownRemote = documentKind !== 'single' && remoteFilenames.some((name) => !name)
       const sourceInput = (original: string, forwarded = original) =>
-        documentKind === 'office'
-          ? officePdfComposeInput(original, forwarded)
-          : { original, forwarded }
+        multipleDocuments ? officePdfComposeInput(original, forwarded) : { original, forwarded }
       const chromiumName = chromiumOutputPdfName(outputName)
       const sources =
         documentKind === 'single'
@@ -202,6 +201,7 @@ export function pdfPipelineEditorError(
             ]
       if (sources.length || unknownRemote || documentKind === 'single') {
         reconcilePdfComposeSources(pipeline, {
+          minor: version?.minor,
           inputs: sources,
           singleInput: documentKind === 'single',
           unknownInputs: unknownRemote,

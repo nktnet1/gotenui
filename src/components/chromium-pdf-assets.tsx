@@ -7,6 +7,7 @@ import { readHtmlSource } from '#/lib/html-source-import'
 import { LatestFileImport } from '#/lib/latest-file-import'
 
 type Props = {
+  builtIn?: boolean
   headerHtml: string
   footerHtml: string
   onHeaderChange: (value: string) => void
@@ -14,6 +15,7 @@ type Props = {
 }
 
 export function ChromiumPdfAssets({
+  builtIn = false,
   headerHtml,
   footerHtml,
   onHeaderChange,
@@ -35,10 +37,10 @@ export function ChromiumPdfAssets({
           Custom PDF header and footer
         </h3>
         <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">
-          Optional HTML fragments or full documents, sent as header.html and footer.html. Gotenberg
-          renders them in a separate Chromium context: inline CSS and base64-encoded images only.
-          External resources and JavaScript do not work. Allow enough top/bottom page margin to
-          avoid clipping.
+          Optional HTML fragments or full documents, sent as header.html and footer.html.{' '}
+          {builtIn
+            ? 'The page margins grow to fit them. Use the advanced options to choose pages and set the first page number.'
+            : 'Chromium uses inline CSS and base64-encoded images only. Allow enough top and bottom margin to avoid clipping.'}
         </p>
       </div>
       <div className="grid gap-4 lg:grid-cols-2">

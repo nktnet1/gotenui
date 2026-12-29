@@ -22,6 +22,12 @@ import {
   trimChromiumWhitespace,
 } from '#/lib/chromium-network'
 import {
+  documentExtensions,
+  documentInputIssue,
+  isDocumentConversion,
+  isPageInput,
+} from '#/lib/document-formats'
+import {
   safeFilename as checkFilename,
   effectiveRemoteFilename,
   filenameKey,
@@ -204,10 +210,11 @@ function validateChromiumDocuments(operation: Operation, payload: ConversionPayl
     // actual references when executing the template.
   }
 
-  const pdf =
-    operation.id === 'url-pdf' || operation.id === 'html-pdf' || operation.id === 'markdown-pdf'
+  const pdf = isPageInput(operation.input) && operation.output === 'pdf'
   if (!pdf && (payload.headerHtml !== undefined || payload.footerHtml !== undefined)) {
-    throw new InputError('Custom headers and footers are supported only for Chromium PDF output.')
+    throw new InputError(
+      'Custom headers and footers are supported only for Chromium PDF output or built-in web pages.',
+    )
   }
   // Gotenberg reads header.html and footer.html verbatim as Chromium print
   // templates. HTML fragments are valid; Chrome provides their document context.
@@ -596,12 +603,14 @@ export function validateFiles(
     | 'conversionStages'
     | 'acknowledgedConversionRedaction'
     | 'advanced'
-  >,
+  > &
+    Partial<Pick<ConversionPayload, 'operation' | 'expectedBackendVersion'>>,
   postFiles: PostProcessFiles = {},
   stageFiles: readonly File[] = [],
   archives: readonly File[] = [],
   major?: SupportedGotenbergMajor,
 ): void {
+  const pinned = parseGotenbergVersion(payload?.expectedBackendVersion)
   const remote = remoteCounts(payload)
   if (
     payload?.downloadFrom?.length &&
@@ -652,7 +661,7 @@ export function validateFiles(
       )
     }
   }
-  if (operation.input === 'pdf' || operation.input === 'office') {
+  if (operation.input === 'pdf' || isDocumentConversion(operation.input)) {
     const documentCount = files.length + remote.input + archives.length
     // An archive can contain several source documents; validate its actual
     // directory entries in validateZipInputs after upstream version detection.
@@ -734,7 +743,7 @@ export function validateFiles(
     // not only the merge endpoint. Keep auxiliary and generated files unique:
     // stage references must identify a single asset by its exact name.
     const isSourceDocument =
-      index < files.length && (operation.input === 'pdf' || operation.input === 'office')
+      index < files.length && (operation.input === 'pdf' || isDocumentConversion(operation.input))
     // The archive container itself is never registered in the workspace.
     // Its extracted entries are checked separately by validateZipInputs.
     const isArchive = index >= files.length + auxiliary.length + stageFiles.length
@@ -770,6 +779,13 @@ export function validateFiles(
     ) {
       throw new InputError(`Unsupported Office conversion input: ${name}`)
     }
+    if (
+      index < files.length &&
+      operation.input === 'documents' &&
+      !documentExtensions().has(ext ?? '')
+    ) {
+      throw new InputError(`Unsupported built-in conversion input: ${name}`)
+    }
     if (major === 8 && auxiliary.includes(file) && operation.id === 'factur-x' && ext !== '.xml') {
       throw new InputError('Factur-X needs an XML invoice.')
     }
@@ -780,6 +796,45 @@ export function validateFiles(
       !new Set(['.pdf', '.png', '.jpeg', '.jpg', '.gif', '.webp', '.tiff']).has(ext ?? '')
     ) {
       throw new InputError('Stamp and watermark files must be images or PDFs.')
+    }
+  }
+  if (major === 9 && pinned && payload && isDocumentConversion(operation.input)) {
+    const references = new Set(
+      typeof stageJson === 'string' && stageJson
+        ? pdfStageAssetNames(
+            parsePdfPipeline(stageJson, {
+              allowEmpty: true,
+              acknowledgedRedaction: payload.acknowledgedConversionRedaction,
+            }),
+          )
+        : [],
+    )
+    const names = [
+      ...files.map((file) => file.name),
+      ...(payload.downloadFrom ?? [])
+        .map(effectiveRemoteFilename)
+        .filter((name) => !name || !references.has(filenameKey(name))),
+      ...(archives.length ? [undefined] : []),
+    ]
+    const issue = documentInputIssue(operation.input, payload.fields, names, pinned.minor)
+    if (issue) throw new InputError(issue.message, issue.status)
+  }
+  if (operation.id === 'convert-html' || operation.id === 'convert-markdown') {
+    const resources = new Set([...auxiliary, ...stageFiles].map((file) => file.name))
+    for (const remote of payload?.downloadFrom ?? []) {
+      const name = effectiveRemoteFilename(remote)
+      if (name) resources.add(name)
+    }
+    for (const band of ['header', 'footer'] as const) {
+      if (
+        payload?.fields[`${band}Pages`] &&
+        !payload[`${band}Html`] &&
+        !resources.has(`${band}.html`) &&
+        !archives.length &&
+        !payload.downloadFrom?.some((remote) => !effectiveRemoteFilename(remote))
+      ) {
+        throw new InputError(`${band}Pages requires ${band}.html.`)
+      }
     }
   }
   if (major === 9 && payload?.downloadFrom?.length) {
@@ -962,9 +1017,8 @@ function validateChromiumNetworkField(name: 'cookies' | 'extraHttpHeaders', valu
 }
 
 function validateConversionOptions(operation: Operation, payload: ConversionPayload): void {
-  const chromium = operation.path.startsWith('/forms/chromium/')
   const office = operation.id === 'office-pdf'
-  if (chromium) {
+  if (isPageInput(operation.input)) {
     for (const name of ['cookies', 'extraHttpHeaders'] as const) {
       const value = payload.fields[name]
       if (value !== undefined && value !== '') validateChromiumNetworkField(name, value)
@@ -982,12 +1036,20 @@ function validateConversionOptions(operation: Operation, payload: ConversionPayl
         (value.trim().length === 0 ||
           (['userAgent', 'waitWindowStatus'].includes(name) && /[\r\n]/.test(value)))
       ) {
-        throw new InputError(`Invalid Chromium ${name} value.`)
+        throw new InputError(
+          `Invalid ${operation.path.startsWith('/forms/convert') ? 'resource' : 'Chromium'} ${name} value.`,
+        )
       }
     }
   }
   if (office) {
-    if (payload.fields.exportOnlyNotesPages === true && payload.fields.exportNotesPages !== true) {
+    const pinned = parseGotenbergVersion(payload.expectedBackendVersion)
+    if (
+      pinned &&
+      (pinned.major === 8 || pinned.minor < 17) &&
+      payload.fields.exportOnlyNotesPages === true &&
+      payload.fields.exportNotesPages !== true
+    ) {
       throw new InputError('Export only notes pages requires Export slide notes pages.')
     }
     if (
@@ -1094,6 +1156,39 @@ export function validateAdvancedParameters(
     // The v9 Office alias for singlePageSheets shares its name with the
     // Chromium PDF field. The authenticated version gate checks the alias.
     if (office && name === 'singlePage') continue
+    if (operation.path.startsWith('/forms/convert') && name !== 'emulatedMediaFeatures') {
+      throw new InputError(
+        `Unsupported advanced field: ${name}. Use the built-in converter settings.`,
+      )
+    }
+    if (
+      [
+        'failOnLimitReached',
+        'failOnMissingFonts',
+        'downscaleImagesTo',
+        'pagesPerExport',
+        'ignoreResourceLoadingFailedDomains',
+        'timezone',
+        'csvSeparators',
+        'csvDetectTypes',
+        'fitToPagesWide',
+        'fitToPagesTall',
+        'sheets',
+        'repeatRows',
+        'exportHiddenSheets',
+        'printGridlines',
+        'printHeadings',
+        'recalculate',
+        'headerPages',
+        'footerPages',
+        'firstPageNumber',
+        'slidesPerPage',
+        'dropPdf',
+        'maxImageDpi',
+      ].includes(name)
+    ) {
+      throw new InputError(`Unsupported advanced field: ${name}`)
+    }
     if (
       (!chromium && chromiumOnly.includes(name)) ||
       (!chromiumPdf && chromiumPdfOnly.includes(name)) ||
@@ -1126,8 +1221,8 @@ export function validateAdvancedParameters(
     }
   }
   if (advanced.emulatedMediaFeatures !== undefined) {
-    if (!operation.path.startsWith('/forms/chromium/')) {
-      throw new InputError('emulatedMediaFeatures is supported only by Chromium.')
+    if (!isPageInput(operation.input)) {
+      throw new InputError('emulatedMediaFeatures requires a Chromium or built-in web conversion.')
     }
     if (encodeChromiumMediaFeatures(fields)) {
       throw new InputError('Choose media settings in the UI or Advanced JSON, not both.')
@@ -1185,7 +1280,8 @@ export function validatePayload(input: unknown): {
   for (const [key, value] of Object.entries(payload.fields)) {
     const field = definitions.get(key)
     if (!field) throw new InputError(`Unsupported field: ${key}`)
-    if (field.kind === 'toggle') {
+    if (field.kind === 'toggle' || field.kind === 'optional-boolean') {
+      if (field.kind === 'optional-boolean' && value === '') continue
       if (typeof value !== 'boolean') throw new InputError(`${field.label} must be true or false.`)
     } else {
       if (typeof value !== 'string') throw new InputError(`${field.label} must be text.`)
@@ -1249,7 +1345,14 @@ export function validatePayload(input: unknown): {
       value !== undefined &&
       value !== '' &&
       value !== false &&
-      !isFieldVisible(field, effectiveFields) &&
+      !isFieldVisible(field, effectiveFields, payload.expectedBackendVersion) &&
+      // Without a pin, the authenticated version check decides WebP quality support.
+      !(
+        payload.expectedBackendVersion === undefined &&
+        field.name === 'quality' &&
+        field.minGotenberg9 === 1 &&
+        effectiveFields.format === 'webp'
+      ) &&
       !(operation.id === 'split' && field.name === 'splitUnify')
     ) {
       throw new InputError(`${field.label} requires its related option to be enabled.`)
@@ -1261,16 +1364,19 @@ export function validatePayload(input: unknown): {
     throw new InputError('A page range or interval is required when splitting output.')
   }
   if (
-    operation.id === 'office-pdf' &&
+    isDocumentConversion(operation.input) &&
     splitMode === 'intervals' &&
     payload.fields.splitUnify === true
   ) {
     throw new InputError('Combine selected page ranges is available only in pages mode.')
   }
-  if (operation.id === 'office-pdf' && !splitMode && splitSpan) {
+  if (isDocumentConversion(operation.input) && !splitMode && splitSpan) {
     throw new InputError('Choose a split mode before entering a page range or interval.')
   }
-  if (['office-pdf', 'split'].includes(operation.id) && splitMode === 'intervals') {
+  if (
+    (isDocumentConversion(operation.input) || operation.id === 'split') &&
+    splitMode === 'intervals'
+  ) {
     const interval = String(splitSpan ?? '')
     const parsedInterval = parseGoFormInteger(interval)
     if (parsedInterval === undefined || parsedInterval < 1n) {
@@ -1285,7 +1391,7 @@ export function validatePayload(input: unknown): {
       throw new InputError(error instanceof Error ? error.message : 'Invalid PDF metadata.')
     }
   }
-  if (definitions.has('bookmarks') && payload.fields.bookmarks) {
+  if (definitions.get('bookmarks')?.kind === 'json' && payload.fields.bookmarks) {
     try {
       validateBookmarkDocument(String(payload.fields.bookmarks ?? ''), {
         allowNativePageNumber: true,

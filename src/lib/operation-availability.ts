@@ -39,6 +39,12 @@ export function operationMinimumVersionReason(
   if (requiresGotenberg92ForComposition(version, [operation.id])) {
     return 'PDF page composition requires Gotenberg 9.2 or newer.'
   }
+  if (version.major === 9 && version.minor < 11 && operation.id === 'clear-metadata') {
+    return 'Clearing PDF metadata requires Gotenberg 9.11 or newer.'
+  }
+  if (version.major === 9 && version.minor < 17 && operation.path.startsWith('/forms/convert')) {
+    return 'Built-in conversion requires Gotenberg 9.17 or newer.'
+  }
   if (operation.id === 'optimize' && version.major === 8 && version.minor < 36) {
     return 'Optimize PDFs requires Gotenberg 8.36 or newer.'
   }

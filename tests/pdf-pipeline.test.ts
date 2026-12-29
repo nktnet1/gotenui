@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, it } from 'vitest'
 import { PdfPipelineBuilder } from '#/components/pdf-pipeline-builder'
 import { adaptPdfForm } from '#/lib/gotenberg-pdf-adapter'
+import { pipelineMinimumVersionReason } from '#/lib/gotenberg-version'
 import { isPdfMetadataDate } from '#/lib/pdf-metadata-date'
 import {
   DEFAULT_PDF_PIPELINE,
@@ -40,9 +41,9 @@ const error = (stages: unknown, matches: RegExp) => {
 }
 
 describe('PDF pipeline catalogue and stage contract', () => {
-  it('lists all 29 distinct Gotenberg 9.2 stages, including explicit option templates', () => {
-    assert.equal(PDF_PIPELINE_STAGES.length, 29)
-    assert.equal(new Set(PDF_PIPELINE_STAGES.map(({ op }) => op)).size, 29)
+  it('lists all 30 distinct Gotenberg 9.18 stages, including explicit option templates', () => {
+    assert.equal(PDF_PIPELINE_STAGES.length, 30)
+    assert.equal(new Set(PDF_PIPELINE_STAGES.map(({ op }) => op)).size, 30)
     for (const stage of PDF_PIPELINE_STAGES) {
       assert.ok(stage.label)
       assert.ok(stage.description)
@@ -869,13 +870,17 @@ describe('PDF pipeline rejects unsafe or invalid sequences', () => {
     )
   })
   it('rejects incompatible remediation, encryption and signing combinations', () => {
-    error(
-      [
-        { op: 'decrypt', password: 'pass' },
-        { op: 'sign', certificate: 'test.p12' },
-      ],
-      /separate requests/,
-    )
+    for (const stage of [
+      { op: 'sign', certificate: 'test.p12' },
+      { op: 'timestamp', timestampUrl: 'https://example.test' },
+    ]) {
+      const stages = parsePdfPipeline(JSON.stringify([{ op: 'decrypt', password: 'pass' }, stage]))
+      assert.match(
+        pipelineMinimumVersionReason({ major: 9, minor: 16, patch: 0 }, stages) ?? '',
+        /9\.17/,
+      )
+      assert.equal(pipelineMinimumVersionReason({ major: 9, minor: 17, patch: 0 }, stages), null)
+    }
     error(
       [
         { op: 'sign', certificate: 'test.p12' },

@@ -3,15 +3,21 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'vitest'
 import { CHROMIUM_MEDIA_OPTIONS } from '#/lib/chromium-media'
+import { documentExtensions } from '#/lib/document-formats'
 import { createGotenbergForm } from '#/lib/gotenberg-client'
 import { chromiumNames, officeNames } from '#/lib/gotenberg-conversion-adapter'
+import { officeExtensionSetForMajor } from '#/lib/office-formats'
 import { OPERATION_BY_ID, operationDefaults } from '#/lib/operations'
 import { PDF_PIPELINE_STAGES } from '#/lib/pdf-pipeline'
 import { V9_REMEDIATION_FIELD_NAMES } from '#/lib/pdf-remediation-options'
 
-// Multipart bindings in Gotenberg v9.10.0's Chromium and LibreOffice routes.
+// Multipart bindings in Gotenberg v9.18.0's Chromium and LibreOffice routes.
 // Transport fields (files, downloadFrom, ZIPs and stages) have separate tests.
 const commonChromium = [
+  'ignoreResourceLoadingFailedDomains',
+  'timezone',
+  'locale',
+  'failOnMissingFonts',
   'cookies',
   'emulatedMediaFeatures',
   'emulatedMediaType',
@@ -32,6 +38,7 @@ const commonChromium = [
   'waitForWindowStatus',
 ]
 const chromiumPdf = [
+  'deviceScaleFactor',
   'footer.html',
   'header.html',
   'landscape',
@@ -61,6 +68,24 @@ const screenshot = [
   'width',
 ]
 const office = [
+  'marginTop',
+  'marginRight',
+  'marginBottom',
+  'marginLeft',
+  'fitToPagesWide',
+  'fitToPagesTall',
+  'csvSeparators',
+  'csvDetectTypes',
+  'repeatRows',
+  'printGridlines',
+  'printHeadings',
+  'recalculate',
+  'failOnMissingFonts',
+  'failOnLimitReached',
+  'sheets',
+  'exportHiddenSheets',
+  'downscaleImagesTo',
+  'pagesPerExport',
   'addOriginalDocumentAsStream',
   'allowDuplicateFieldNames',
   'centerWindow',
@@ -196,7 +221,7 @@ test('untouched screenshot, network and Office toggle defaults agree with Gotenb
       {},
       [],
       9,
-      { major: 9, minor: 10, patch: 0 },
+      { major: 9, minor: 18, patch: 0 },
     )
     for (const name of [
       'quality',
@@ -224,12 +249,18 @@ function goFunction(source: string, name: string): string {
   return match[0]
 }
 function boundFields(source: string): string[] {
+  source = source.replaceAll('pdf.FailOnLimitReachedFormField', '"failOnLimitReached"')
   return sorted([
     ...Array.from(
-      source.matchAll(/\b(?:Bool|Int|Float64|String|Custom|PaperSize|Inches|Content)\("([^"]+)"/g),
+      source.matchAll(
+        /\b(?:Bool|Int|Float64|String|Custom|PaperSize|Inches|Content|Cookies|ExtraHttpHeaders)\("([^"]+)"/g,
+      ),
       (match) => match[1],
     ),
-    ...Array.from(source.matchAll(/api\.JSON\(form, "([^"]+)"/g), (match) => match[1]),
+    ...Array.from(
+      source.matchAll(/(?:api\.JSON|bindSide|bindLength|bindSwitch)\(form, "([^"]+)"/g),
+      (match) => match[1],
+    ),
   ])
 }
 
@@ -254,10 +285,39 @@ if (sourceDir) {
     )
     assert.deepEqual(
       boundFields(
-        goFunction(read('libreoffice/routes.go'), 'convertRoute').split('.RejectUnknown')[0],
+        goFunction(read('libreoffice/routes.go'), 'convertRoute').split('RejectUnknown(')[0],
       ),
       sorted(office),
     )
+  })
+  test('built-in converters match the upstream document and page bindings', () => {
+    const source = `${read('convert/options.go')}\n${read('convert/resources.go')}`
+    function binding(type: string) {
+      const match = new RegExp(`^func \\(\\w+ \\*${type}\\) bind\\([^]*?^}`, 'm').exec(source)
+      assert.ok(match, type)
+      return boundFields(match[0])
+    }
+    const common = [...binding('commonOptions'), ...binding('margins')]
+    for (const id of ['convert-documents', 'convert-html', 'convert-markdown']) {
+      const fields = operation(id)
+        .fields.filter((field) => !stageControls.has(field.name))
+        .map(({ name }) => (mediaFields.has(name) ? 'emulatedMediaFeatures' : name))
+      const document = id === 'convert-documents'
+      if (!document) fields.push('header.html', 'footer.html')
+      const specific = document
+        ? binding('documentOptions')
+        : [...binding('pageOptions'), ...binding('requestOptions')]
+      assert.deepEqual(sorted(fields), sorted([...common, ...specific]), id)
+    }
+  })
+  test('built-in and LibreOffice file pickers follow their own upstream extension sets', () => {
+    const formats = /var formats = map\[string\]format\{.*?^}/ms.exec(read('convert/formats.go'))
+    const office = /func \(a \*Api\) Extensions\(\).*?^}/ms.exec(read('libreoffice/api/api.go'))
+    assert.ok(formats && office)
+    const extensions = (source: string) =>
+      sorted(Array.from(source.matchAll(/"(\.[a-z0-9]+)"/g), (match) => match[1]))
+    assert.deepEqual(sorted(documentExtensions(18)), extensions(formats[0]))
+    assert.deepEqual(sorted(officeExtensionSetForMajor(9, 18)), extensions(office[0]))
   })
   test('all PDF stage names and top-level JSON fields match the actual upstream stage types', () => {
     const upstream = read('pdf/stages.go')
@@ -276,6 +336,7 @@ if (sourceDir) {
             op,
             sorted([
               ...Array.from(body.matchAll(/json:"([^",]+)(?:,[^"]*)?"/g), (tag) => tag[1]),
+              ...(/^\s*pdfDrop\s*$/m.test(body) ? ['dropPdf'] : []),
               ...(/^\s*signatureDrop\s*$/m.test(body) ? ['dropSignatures'] : []),
             ]),
           ]
@@ -295,7 +356,7 @@ if (sourceDir) {
       Width: '800',
       Height: '600',
       Format: '"png"',
-      Quality: '100',
+      Quality: '0',
       DeviceScaleFactor: '1.0',
     })) {
       assert.equal(

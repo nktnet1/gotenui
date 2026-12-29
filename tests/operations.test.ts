@@ -4,12 +4,15 @@ import { GROUPS, OPERATION_BY_ID, OPERATIONS, operationDefaults } from '#/lib/op
 import { integrationSmokeOperations } from './integration/operation-selection'
 
 test('all operation identifiers and Gotenberg endpoints are unique', () => {
-  assert.equal(OPERATIONS.length, 43)
+  assert.equal(OPERATIONS.length, 47)
   assert.equal(OPERATION_BY_ID.size, OPERATIONS.length)
   const v8 = OPERATIONS.filter((operation) => operation.supportedGotenbergMajors?.includes(8))
   assert.equal(new Set(v8.map((operation) => operation.path)).size, v8.length)
   for (const operation of OPERATIONS) {
-    assert.match(operation.path, /^\/forms\/(chromium|libreoffice|pdfengines|pdf)\//)
+    assert.match(
+      operation.path,
+      /^\/forms\/(?:(chromium|libreoffice|pdfengines|pdf)\/|convert(?:\/|$))/,
+    )
     assert.ok(GROUPS.includes(operation.group))
     assert.ok(operation.docs && !operation.docs.startsWith('/'))
     assert.equal(new Set(operation.fields.map((field) => field.name)).size, operation.fields.length)

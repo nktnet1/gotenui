@@ -5,9 +5,11 @@ A web interface for [Gotenberg](https://gotenberg.dev/). Convert documents, capt
 ## What you can do
 
 - Convert websites, HTML, Markdown and Office files to PDF.
+- Use the built-in converters on Gotenberg 9.17+ (including slim). Version 9.18 adds RTF, email, EPUB and Windows metafiles.
 - Capture website, HTML and Markdown screenshots.
 - Merge, split, optimise, rotate, flatten and encrypt PDFs.
-- Manage watermarks, stamps, attachments, bookmarks and metadata; extract embedded files and page text with Gotenberg 9.1+.
+- Manage watermarks, stamps, attachments, bookmarks and metadata. Extract embedded files and page text with Gotenberg 9.1+.
+- Clear PDF metadata, adjust image quality and download just the output of a render or extraction stage on Gotenberg 9.18.
 - Create PDF/A and PDF/UA documents and Factur-X invoices.
 - Save reusable settings and run a batch of operations in your browser.
 
