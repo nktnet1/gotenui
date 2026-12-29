@@ -22,6 +22,7 @@ export function adaptPdfPipeline(
   auxiliary: readonly File[],
   archives: readonly File[] = [],
   archiveEntryNames: readonly string[] = [],
+  minor?: number,
 ): { path: string; form: FormData } {
   if (payload.postProcess || Object.keys(payload.advanced).length) {
     throw new InputError(
@@ -34,7 +35,9 @@ export function adaptPdfPipeline(
     )
   }
   if (
-    Object.keys(payload.fields).some((key) => !['stages', 'acknowledgedRedaction'].includes(key))
+    Object.keys(payload.fields).some(
+      (key) => !['stages', 'acknowledgedRedaction', 'failOnLimitReached'].includes(key),
+    )
   ) {
     throw new InputError('The PDF pipeline contains unsupported form fields.')
   }
@@ -45,6 +48,8 @@ export function adaptPdfPipeline(
   })
   const references = pdfStageAssetNames(stages)
   const form = new FormData()
+  if (payload.fields.failOnLimitReached !== undefined)
+    form.set('failOnLimitReached', String(payload.fields.failOnLimitReached))
   const inputs = legacy.getAll('files')
   // Gotenberg 9 sorts PDFs by their received filenames, regardless of the
   // multipart upload order. Number local inputs when merging, as the standalone
@@ -94,6 +99,7 @@ export function adaptPdfPipeline(
   const isInput = (name: string): boolean => isV9SourceDocument('pdf', name, assets)
   const external = [...archiveEntryNames.filter(isInput)]
   const mappedStages = reconcilePdfComposeSources(stages, {
+    minor,
     inputs: [
       ...remoteFilenames
         .filter((name): name is string => name !== undefined && isInput(name))

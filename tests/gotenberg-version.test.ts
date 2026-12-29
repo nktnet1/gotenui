@@ -57,6 +57,17 @@ describe('per-operation API compatibility', () => {
 
   it('gates by major version without assuming minor-version capabilities', () => {
     for (const tool of OPERATIONS) {
+      const builtIn = tool.path.startsWith('/forms/convert')
+      if (builtIn || tool.id === 'clear-metadata') {
+        const minor = builtIn ? 17 : 11
+        assert.ok(
+          unavailableOperationReason(status(`9.${minor - 1}.0`), tool)?.includes(`9.${minor}`),
+          tool.id,
+        )
+        assert.equal(unavailableOperationReason(status(`9.${minor}.0`), tool), null, tool.id)
+        assert.deepEqual(tool.supportedGotenbergMajors, [9])
+        continue
+      }
       if (tool.id === 'compose-pages') {
         assert.match(unavailableOperationReason(status('9.1.0'), tool) ?? '', /9\.2/, tool.id)
       } else {

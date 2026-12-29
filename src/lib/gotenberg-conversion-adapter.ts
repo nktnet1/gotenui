@@ -1,3 +1,5 @@
+import { isDocumentConversion } from '#/lib/document-formats'
+import { documentOptionsIssue, validTimeZone } from '#/lib/document-options'
 import { chromiumOutputPdfName, forwardedRemoteFilenames } from '#/lib/file-names'
 import { goFiniteFloat, goFormLength, isGoFormBoolean } from '#/lib/go-form-values'
 import type { SupportedGotenbergMajor } from '#/lib/gotenberg-version'
@@ -61,6 +63,9 @@ export const v9ConversionOperationIds = new Set([
   'html-pdf',
   'markdown-pdf',
   'office-pdf',
+  'convert-documents',
+  'convert-html',
+  'convert-markdown',
   'url-shot',
   'html-shot',
   'markdown-shot',
@@ -151,9 +156,7 @@ function v9PdfStages(
   if (form.has('stages')) {
     throw new InputError('Advanced stages require the Gotenberg 9 PDF pipeline editor.')
   }
-  if (office) {
-    if (take(form, 'merge') === 'true') stages.push({ op: 'merge' })
-  }
+  if (take(form, 'merge') === 'true') stages.push({ op: 'merge' })
   const splitMode = take(form, 'splitMode')
   const splitSpan = take(form, 'splitSpan')
   const unify = take(form, 'splitUnify')
@@ -211,7 +214,7 @@ function v9PdfStages(
   const imageQuality = take(form, 'imageQuality')
   if (optimize === 'true' || (imageQuality !== null && imageQuality !== '')) {
     throw new InputError(
-      'Gotenberg 9 uses lossless PDF optimisation. The Gotenberg 8 JPEG optimisation controls cannot be reused; choose native image quality for Office exports.',
+      'Use the optimize stage with imageQuality on Gotenberg 9.17+ or native image quality for Office exports.',
     )
   }
   return stages
@@ -268,10 +271,12 @@ export function previewV9ConversionStages(
 export function v9NativeConversionReason(
   operation: Operation,
   { fields, advanced }: Pick<ConversionPayload, 'fields' | 'advanced'>,
+  minor = 0,
 ): string | null {
   const office = operation.id === 'office-pdf'
   const chromium = operation.path.startsWith('/forms/chromium/')
-  if (!office && !chromium) return null
+  const builtIn = operation.path.startsWith('/forms/convert')
+  if (!office && !chromium && !builtIn) return null
   const values = { ...fields, ...advanced }
   const value = (name: string): string => String(values[name] ?? '')
   const present = (name: string): boolean => value(name) !== ''
@@ -310,9 +315,17 @@ export function v9NativeConversionReason(
     if (!/^[-+]?\d+$/.test(value('quality')) || quality < 1 || quality > 100) {
       return 'Gotenberg 9 screenshot quality must be between 1 and 100.'
     }
-    if (value('format') !== 'jpeg')
+    if (value('format') !== 'jpeg' && !(minor >= 17 && value('format') === 'webp'))
       return 'Gotenberg 9 screenshot JPEG quality requires JPEG output.'
   }
+  if (chromium && present('timezone') && !validTimeZone(value('timezone')))
+    return 'Choose an IANA time zone such as Europe/Paris or UTC.'
+  if (
+    present('locale') &&
+    !/^[A-Za-z]{2,3}(?:-[A-Za-z]{4})?(?:-(?:[A-Za-z]{2}|[0-9]{3}))?$/.test(value('locale'))
+  )
+    return `${office ? 'LibreOffice locale' : 'Locale'} must be a BCP 47 tag such as en-AU or de-DE.`
+  if (builtIn) return documentOptionsIssue(operation, { fields, advanced })
   if (!office) return null
   const aliasReason = officeNativeAliasReason(fields, advanced)
   if (aliasReason) return aliasReason
@@ -325,12 +338,6 @@ export function v9NativeConversionReason(
   }
   if (!present('paperSize') && present('paperWidth') !== present('paperHeight')) {
     return 'Gotenberg 9 Office conversion requires both paperWidth and paperHeight, or a named paperSize for the other dimension.'
-  }
-  if (
-    present('locale') &&
-    !/^[A-Za-z]{2,3}(?:-[A-Za-z]{4})?(?:-(?:[A-Za-z]{2}|[0-9]{3}))?$/.test(value('locale'))
-  ) {
-    return 'LibreOffice locale must be a BCP 47 tag such as en-AU or de-DE.'
   }
   if (present('openBookmarkLevels')) {
     const count = Number(value('openBookmarkLevels'))
@@ -356,7 +363,7 @@ export function v9NativeConversionReason(
   ) {
     return 'nativeWatermarkRotateAngle must be a finite angle in degrees.'
   }
-  return null
+  return documentOptionsIssue(operation, { fields, advanced })
 }
 
 function v9OfficeOptions(form: FormData, payload: ConversionPayload): void {
@@ -383,11 +390,10 @@ function v9OfficeOptions(form: FormData, payload: ConversionPayload): void {
   }
 }
 
-/** The 9.x LibreOffice route sorts source documents by filename before running
- * PDF stages. Keep the selected upload order even when merge comes from the
- * pipeline editor rather than the legacy Merge switch.
+/** Both document routes sort by filename before running PDF stages.
+ * Preserve the selected order for a merge added through either editor.
  */
-function orderOfficeMergeInputs(
+function orderDocumentMergeInputs(
   form: FormData,
   payload: ConversionPayload,
   stages: readonly PdfPipelineStage[],
@@ -399,7 +405,7 @@ function orderOfficeMergeInputs(
   // Composing before merging needs the original document filenames.
   if (!numbersPipelineInputs(stages, sources.length, builtInMerge)) return null
   if (sources.some((source) => !(source instanceof File))) {
-    throw new InputError('Expected an Office document upload.')
+    throw new InputError('Expected a document upload.')
   }
 
   const filenames = sources.map((source) => (source instanceof File ? source.name : ''))
@@ -435,8 +441,12 @@ export function adaptConversionForm(
   stageFiles: readonly File[] = [],
   archives: readonly File[] = [],
   archiveEntryNames: readonly string[] = [],
+  minor?: number,
 ): FormData {
+  const documents = isDocumentConversion(operation.input)
   if (version === 8) {
+    if (operation.path.startsWith('/forms/convert'))
+      throw new InputError('Built-in conversion requires Gotenberg 9.17 or newer.', 409)
     if (
       (payload.fields.pdfa ?? payload.advanced.pdfa) === 'PDF/A-1b' &&
       (payload.fields.pdfua ?? payload.advanced.pdfua) === true
@@ -482,7 +492,7 @@ export function adaptConversionForm(
       'Legacy PDF post-processing requires Gotenberg 8. Recreate the settings as PDF stages on Gotenberg 9.',
     )
   }
-  const nativeReason = v9NativeConversionReason(operation, payload)
+  const nativeReason = v9NativeConversionReason(operation, payload, minor)
   if (nativeReason) throw new InputError(nativeReason)
   if (operation.path.startsWith('/forms/chromium/')) renameFields(form, chromiumNames)
   if (operation.output === 'pdf') {
@@ -498,16 +508,15 @@ export function adaptConversionForm(
       firstUserStages,
       payload.fields,
     )
-    const officeSourceNames =
-      operation.id === 'office-pdf'
-        ? orderOfficeMergeInputs(form, payload, stages, stageFiles, archiveEntryNames)
-        : null
+    const documentSourceNames = documents
+      ? orderDocumentMergeInputs(form, payload, stages, stageFiles, archiveEntryNames)
+      : null
     const primaryNames = form
       .getAll('files')
       .filter((file): file is File => file instanceof File)
       .map(({ name }) => name)
     const remoteFilenames = forwardedRemoteFilenames(form, payload.downloadFrom)
-    if (operation.id === 'office-pdf') {
+    if (documents) {
       validatePipelineSourceUploads(
         firstUserStages,
         primaryNames,
@@ -538,35 +547,39 @@ export function adaptConversionForm(
     )
     if (stages.length) {
       const referenced = new Set(pdfStageAssetNames(userStages))
-      const isOfficeSource = (name: string): boolean =>
-        isV9SourceDocument('office', name, referenced)
+      const isDocumentSource = (name: string): boolean =>
+        isV9SourceDocument(
+          operation.input === 'documents' ? 'documents' : 'office',
+          name,
+          referenced,
+          minor,
+        )
       const remoteSources = remoteFilenames.filter(
-        (name): name is string => name !== undefined && isOfficeSource(name),
+        (name): name is string => name !== undefined && isDocumentSource(name),
       )
       const localSources =
-        officeSourceNames ??
+        documentSourceNames ??
         form
           .getAll('files')
           .filter((file): file is File => file instanceof File)
           .map(({ name }) => officePdfComposeInput(name))
       const chromiumName = chromiumOutputPdfName(payload.outputName)
       const mergedStages = reconcilePdfComposeSources(stages, {
-        inputs:
-          operation.id === 'office-pdf'
-            ? [
-                ...remoteSources.map((name) => officePdfComposeInput(name)),
-                ...localSources,
-                ...archiveEntryNames
-                  .filter(isOfficeSource)
-                  .map((name) => officePdfComposeInput(name)),
-              ]
-            : chromiumName
-              ? [{ original: chromiumName, forwarded: chromiumName }]
-              : [],
-        singleInput: operation.id !== 'office-pdf',
-        unknownInputs: operation.id === 'office-pdf' && remoteFilenames.some((name) => !name),
-        registrationOrderKnown:
-          operation.id === 'office-pdf' && (!archives.length || !localSources.length),
+        minor,
+        inputs: documents
+          ? [
+              ...remoteSources.map((name) => officePdfComposeInput(name)),
+              ...localSources,
+              ...archiveEntryNames
+                .filter(isDocumentSource)
+                .map((name) => officePdfComposeInput(name)),
+            ]
+          : chromiumName
+            ? [{ original: chromiumName, forwarded: chromiumName }]
+            : [],
+        singleInput: !documents,
+        unknownInputs: documents && remoteFilenames.some((name) => !name),
+        registrationOrderKnown: documents && (!archives.length || !localSources.length),
         mapBookmarks: true,
       })
       parsePdfPipeline(JSON.stringify(mergedStages), {

@@ -170,6 +170,7 @@ async function batchReviewNotice(
   const notices = [
     input.candidate.webhook ? WEBHOOK_NOT_ACCEPTED_NOTICE : undefined,
     remediationReviewNotice(result.remediation),
+    ...(result.warnings ?? []),
   ].filter(Boolean)
   return notices.length ? notices.join(' ') : undefined
 }

@@ -308,7 +308,7 @@ test('Office compression has separate controls from post-conversion image optimi
   assert.equal(isFieldVisible(quality, {}), true)
 })
 
-test('Screenshot JPEG quality is shown and sent only for JPEG output', () => {
+test('Screenshot quality before 9.17 is shown and sent only for JPEG output', () => {
   for (const id of ['url-shot', 'html-shot', 'markdown-shot']) {
     const spec = operation(id)
     const quality = spec.fields.find((field) => field.name === 'quality')
@@ -321,7 +321,7 @@ test('Screenshot JPEG quality is shown and sent only for JPEG output', () => {
       assert.equal(isFieldVisible(quality, values), false, `${id} ${format}`)
       assert.equal(activeOperationFields(spec, values, '9.9.0').quality, undefined)
       assert.throws(
-        () => validatePayload(request(id, values)),
+        () => validatePayload({ ...request(id, values), expectedBackendVersion: '9.9.0' }),
         /JPEG quality requires its related option to be enabled/,
       )
     }

@@ -95,6 +95,7 @@ export function reusableFieldNames(operation: Operation): string[] {
         field.name !== 'v9FlattenFormsOnly' &&
         field.name !== 'v9DropSignatures' &&
         (field.kind === 'toggle' ||
+          field.kind === 'optional-boolean' ||
           field.kind === 'select' ||
           field.kind === 'number' ||
           field.kind === 'console-message-types' ||
@@ -126,7 +127,7 @@ export function capturePresetFields(
       }
       continue
     }
-    if (definition.kind === 'toggle') {
+    if (definition.kind === 'toggle' || definition.kind === 'optional-boolean') {
       if (typeof value !== 'boolean') throw new Error(`Invalid ${definition.label} preset value.`)
       fields[definition.name] = value
       continue
@@ -171,13 +172,17 @@ function validatedPresets(value: unknown, migrate = false): ConversionPreset[] |
     // Previous versions allowed these two acknowledgements in local storage.
     // Migrate only that known legacy data, never arbitrary unknown settings.
     if (migrate) {
+      let removedAcknowledgement = false
       for (const field of operation.fields) {
         if (
           REDACTION_ACKNOWLEDGEMENTS.has(field.name) &&
           typeof preset.fields[field.name] === 'boolean'
-        )
+        ) {
           delete preset.fields[field.name]
+          removedAcknowledgement = true
+        }
       }
+      if (removedAcknowledgement && !Object.keys(preset.fields).length) continue
     }
     // Stored data is untrusted, so reject unknown, sensitive or invalid fields instead of stripping.
     try {
@@ -191,15 +196,7 @@ function validatedPresets(value: unknown, migrate = false): ConversionPreset[] |
     } catch {
       return null
     }
-    if (!reusableFieldNames(operation).length) {
-      if (
-        migrate &&
-        operation.fields.some((field) => REDACTION_ACKNOWLEDGEMENTS.has(field.name)) &&
-        !Object.keys(preset.fields).length
-      )
-        continue
-      return null
-    }
+    if (!reusableFieldNames(operation).length) return null
     presets.push(preset)
   }
   return presets
@@ -251,10 +248,14 @@ export function upsertPreset(
   ) {
     throw new Error('Enter a preset name of up to 60 characters.')
   }
-  if (!reusableFieldNames(operation).length) {
+  const fields = capturePresetFields(operation, current)
+  if (
+    !reusableFieldNames(operation).length ||
+    (!Object.keys(fields).length &&
+      Object.keys(current).some((key) => REDACTION_ACKNOWLEDGEMENTS.has(key)))
+  ) {
     throw new Error('This operation has no reusable settings.')
   }
-  const fields = capturePresetFields(operation, current)
   const previous = presets.find(
     (preset) =>
       preset.operationId === operation.id &&

@@ -1,4 +1,4 @@
-/** Gotenberg 9.6 rewriters, as defined in pkg/modules/pdf/stage_types.go. */
+/** Gotenberg 9.6+ rewriters, as defined in pkg/modules/pdf/stage_types.go. */
 export const PDF_REWRITING_STAGES = new Set([
   'merge',
   'split',
@@ -6,6 +6,7 @@ export const PDF_REWRITING_STAGES = new Set([
   'delete',
   'insert',
   'compose',
+  'clear-metadata',
   'flatten-form',
   'flatten-transparency',
   'convert-colors',
@@ -22,6 +23,7 @@ export const PDF_REWRITING_TOOLS = new Set([
   'split',
   'pdfa',
   'optimize',
+  'clear-metadata',
   'flatten',
   'encrypt',
   'factur-x',

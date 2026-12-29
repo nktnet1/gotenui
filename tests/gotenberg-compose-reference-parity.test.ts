@@ -1107,6 +1107,40 @@ describe('ambiguous backend numeric sorting', () => {
     assert.match(result.error, /ambiguous.*filename|filename.*ambiguous/i)
   })
 
+  it('orders equivalent prefixes and puts numbered prefixes first on 9.13+', async () => {
+    for (const names of [
+      ['1.pdf', '01.pdf'],
+      ['a1.pdf', '01.pdf'],
+    ]) {
+      const remotes = names.map((filename) => ({
+        url: `https://files.example.test/${filename}`,
+        filename,
+      }))
+      const result = await forwarded({
+        operation: 'pdf-pipeline',
+        version: '9.13.0',
+        names: [],
+        remotes,
+        stages,
+      })
+      assert.equal(result.status, 200, result.error)
+      assert.deepEqual(result.stages, stages)
+      assert.equal(
+        pdfPipelineEditorError(JSON.stringify(stages), {
+          documentKind: 'pdf',
+          documentNames: [],
+          localAssetNames: [],
+          archivesPresent: false,
+          remoteRows: [],
+          remoteJson: JSON.stringify(remotes),
+          acknowledgedRedaction: false,
+          backendVersion: '9.13.0',
+        }),
+        null,
+      )
+    }
+  })
+
   it('reports ambiguous named remote sources in both the editor and proxy', async () => {
     const remotes = inputs.map(({ original }) => ({
       url: `https://files.example.test/${original}`,

@@ -3,6 +3,7 @@ import { useRef, useState } from 'react'
 import { Button } from '#/components/ui/button'
 import { Label } from '#/components/ui/label'
 import { Textarea } from '#/components/ui/textarea'
+import { parseGotenbergVersion } from '#/lib/gotenberg-version'
 import {
   DEFAULT_PDF_PIPELINE,
   PDF_PIPELINE_STAGES,
@@ -28,15 +29,24 @@ function initialStages(value: string, allowEmpty = false): EditorStage[] {
   }
 }
 
+function stageOptions(settings: string): Record<string, unknown> | null {
+  try {
+    const options = JSON.parse(settings)
+    return options && typeof options === 'object' && !Array.isArray(options) ? options : null
+  } catch {
+    return null
+  }
+}
+
 function serialize(stages: readonly EditorStage[]): string {
   return JSON.stringify(
     stages.map(({ op, settings }) => {
-      const options: unknown = JSON.parse(settings)
-      if (!options || typeof options !== 'object' || Array.isArray(options)) {
+      const options = stageOptions(settings)
+      if (!options) {
         throw new Error('Every stage needs a JSON object of options.')
       }
       if ('op' in options)
-        throw new Error('Do not include op in stage settings; choose the stage type above.')
+        throw new Error('Choose the stage type above and leave op out of the settings.')
       return { op, ...options }
     }),
   )
@@ -49,6 +59,7 @@ export function PdfPipelineBuilder({
   acknowledgedRedaction,
   onRedactionChange,
   error,
+  backendVersion,
   conversionMode = false,
 }: {
   value: string
@@ -56,8 +67,11 @@ export function PdfPipelineBuilder({
   acknowledgedRedaction: boolean
   onRedactionChange: (value: boolean) => void
   error: string | null
+  backendVersion?: string
   conversionMode?: boolean
 }) {
+  const version = parseGotenbergVersion(backendVersion)
+  const supportsDropPdf = version?.major === 9 && version.minor >= 18
   const [stages, setStages] = useState<EditorStage[]>(() => initialStages(value, conversionMode))
   const [selected, setSelected] = useState<PdfPipelineOp>('select')
   const nextId = useRef(
@@ -117,7 +131,7 @@ export function PdfPipelineBuilder({
           Ordered processing pipeline
         </p>
         <p className="mt-1 text-xs leading-5 text-slate-600 dark:text-slate-300">
-          Stages run from top to bottom. Use the arrows to change their order; the final stage
+          Stages run from top to bottom. Use the arrows to change their order. The final stage
           determines whether Gotenberg returns PDFs, rendered images, text or attachments. Each
           stage accepts the exact Gotenberg 9 option names as JSON. On Gotenberg 9.6+, stages that
           rewrite PDFs accept dropSignatures: true to intentionally remove digital signatures while
@@ -150,6 +164,12 @@ export function PdfPipelineBuilder({
       <ol className="space-y-3" aria-label="Ordered PDF processing stages">
         {stages.map((stage, index) => {
           const definition = PDF_PIPELINE_STAGES.find(({ op }) => op === stage.op)
+          const canDropPdf =
+            (conversionMode || stages.length > 1) &&
+            ['render', 'extract-text', 'extract-attachments'].includes(stage.op)
+          const options = canDropPdf ? stageOptions(stage.settings) : null
+          const edit = (settings: string) =>
+            update(stages.map((item) => (item.id === stage.id ? { ...item, settings } : item)))
           return (
             <li
               key={stage.id}
@@ -165,6 +185,7 @@ export function PdfPipelineBuilder({
                   </p>
                   <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                     {definition?.description}
+                    {canDropPdf && ' A single file downloads directly when you omit the PDF.'}
                   </p>
                 </div>
                 <div className="flex items-center gap-1">
@@ -208,15 +229,26 @@ export function PdfPipelineBuilder({
                   className="font-mono text-xs"
                   spellCheck={false}
                   value={stage.settings}
-                  onChange={(event) =>
-                    update(
-                      stages.map((item) =>
-                        item.id === stage.id ? { ...item, settings: event.target.value } : item,
-                      ),
-                    )
-                  }
+                  onChange={(event) => edit(event.target.value)}
                 />
               </div>
+              {canDropPdf && (
+                <label className="mt-3 flex items-center gap-2 text-xs">
+                  <input
+                    type="checkbox"
+                    checked={options?.dropPdf === true}
+                    disabled={!options || (!supportsDropPdf && options.dropPdf !== true)}
+                    onChange={(event) => {
+                      if (!options) return
+                      const next = { ...options }
+                      if (event.target.checked) next.dropPdf = true
+                      else delete next.dropPdf
+                      edit(JSON.stringify(next, null, 2))
+                    }}
+                  />
+                  Omit the PDF from the result (dropPdf, Gotenberg 9.18+)
+                </label>
+              )}
             </li>
           )
         })}

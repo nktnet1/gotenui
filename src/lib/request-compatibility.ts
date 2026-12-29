@@ -1,3 +1,4 @@
+import { normalizeAdvancedMediaFeatures } from '#/lib/chromium-media'
 import {
   chromiumNames,
   officeNames,
@@ -18,7 +19,7 @@ import { pdfPostProcessSchema } from '#/lib/pdf-post-processing'
 import { validateBookmarkDocument } from '#/lib/pdf-structure-editors'
 import { v9BookmarkTree, v9MetadataFields } from '#/lib/pdf-v9-structure'
 import { type ConversionPayload, InputError } from '#/lib/validation'
-import { fieldCompatibilityReason } from '#/tools/shared/field-visibility'
+import { fieldCompatibilityReason, WEBP_QUALITY_REASON } from '#/tools/shared/field-visibility'
 import type { Operation } from '#/tools/types'
 
 /** The proxy retains the documented legacy conformance aliases which its adapters translate. */
@@ -30,8 +31,13 @@ export function requestFieldCompatibilityReason(
   for (const field of operation.fields) {
     const value = fields[field.name]
     if (value === undefined || value === '') continue
-    // Disabled legacy opt-ins are no-ops. Tracked changes is an explicit native boolean.
-    if (value === false && field.defaultValue !== true && field.name !== 'showTrackedChanges')
+    // Disabled legacy opt-ins are no-ops. New native switches are sent even when false.
+    if (
+      value === false &&
+      field.defaultValue !== true &&
+      field.kind !== 'optional-boolean' &&
+      !(field.supportedGotenbergMajors?.[0] === 9 && (field.minGotenbergMinor ?? 0) >= 10)
+    )
       continue
     if (
       version.major === 9 &&
@@ -82,6 +88,22 @@ function advancedCompatibilityReasons(
   }
   const office = operation.id === 'office-pdf'
   const chromium = operation.path.startsWith('/forms/chromium/')
+  if (version.major !== 9 || version.minor < 17) {
+    if (office && fields.exportOnlyNotesPages && !fields.exportNotesPages)
+      return ['Export only notes pages requires Export slide notes pages before Gotenberg 9.17.']
+    if (chromium && operation.output === 'image' && fields.format === 'webp' && fields.quality)
+      return [WEBP_QUALITY_REASON]
+  } else if (typeof advanced.emulatedMediaFeatures === 'string') {
+    try {
+      if (
+        Object.keys(JSON.parse(normalizeAdvancedMediaFeatures(advanced.emulatedMediaFeatures)))
+          .length > 64
+      )
+        return ['Gotenberg permits at most 64 media features.']
+    } catch {
+      return ['Invalid emulatedMediaFeatures.']
+    }
+  }
   const renamedFields: Readonly<Record<string, string>> = office
     ? officeNames
     : chromium
@@ -98,12 +120,12 @@ function advancedCompatibilityReasons(
   }
   const reasons: string[] = []
   if (version.major === 9) {
-    const reason = v9NativeConversionReason(operation, payload)
+    const reason = v9NativeConversionReason(operation, payload, version.minor)
     if (reason) reasons.push(reason)
   }
   if (
     version.major === 9 &&
-    (operation.id === 'split' || ((office || chromium) && operation.output === 'pdf'))
+    (operation.id === 'split' || (operation.input !== 'pdf' && operation.output === 'pdf'))
   ) {
     try {
       const split = conversionSplitStage(

@@ -471,7 +471,7 @@ test('v9 does not silently accept incompatible v8 options or unvalidated stages'
   )
   assert.throws(
     () => adapt('html-pdf', { fields: { optimizeImages: true } }, 9),
-    /lossless PDF optimisation/,
+    /optimize stage with imageQuality/,
   )
   assert.throws(() => adapt('html-pdf', { advanced: { stages: '[]' } }, 9), /pipeline editor/)
   assert.throws(() => adapt('html-pdf', { postProcess: { flatten: true } }, 9), /post-processing/)

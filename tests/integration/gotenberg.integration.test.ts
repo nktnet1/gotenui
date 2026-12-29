@@ -134,9 +134,10 @@ function inputFor(operation: Operation): {
     case 'markdown':
       source = '# Gotenui local test\n\nMarkdown route.'
       break
+    case 'documents':
     case 'office':
       files.push(
-        new File(['Gotenui local LibreOffice conversion'], 'document.txt', { type: 'text/plain' }),
+        new File(['Gotenui local document conversion'], 'document.txt', { type: 'text/plain' }),
       )
       break
     case 'pdf':
@@ -740,6 +741,72 @@ test.skipIf(!supportsV99)(
   120_000,
 )
 
+test.skipIf(!isV9 || minorVersion < 11)(
+  'clears PDF metadata after writing a title',
+  async () => {
+    const marked = await convertV9('metadata-write', {
+      metadata: JSON.stringify({ Title: 'Temporary title' }),
+    })
+    expect(marked.status).toBe(200)
+    const cleaned = await convertV9('clear-metadata', {}, [
+      new File([await marked.arrayBuffer()], 'marked.pdf'),
+    ])
+    expect(cleaned.status).toBe(200)
+    const bytes = await cleaned.arrayBuffer()
+    expect(new TextDecoder().decode(bytes.slice(0, 5))).toBe('%PDF-')
+    const metadata = await convertV9('metadata-read', {}, [new File([bytes], 'cleaned.pdf')])
+    expect(metadata.status).toBe(200)
+    expect(await metadata.text()).not.toContain('Temporary title')
+  },
+  120_000,
+)
+
+test.skipIf(!isV9 || minorVersion < 17).each(['office-pdf', 'convert-documents'])(
+  '%s converts tab-separated values with custom spreadsheet settings',
+  async (id) => {
+    const response = await convertV9(
+      id,
+      {
+        csvSeparators: '\\t',
+        csvDetectTypes: false,
+        printGridlines: true,
+        repeatRows: '1',
+        fitToPagesWide: '1',
+        marginTop: '8mm',
+      },
+      [new File(['Code\tTotal\n0001\t23\n'], 'sales.tsv')],
+    )
+    if (!response.ok) throw new Error(await response.text())
+    expect(new TextDecoder().decode((await response.arrayBuffer()).slice(0, 5))).toBe('%PDF-')
+  },
+  120_000,
+)
+
+test.skipIf(!isV9 || minorVersion < 18)(
+  'extracts text directly from a built-in RTF conversion after editing',
+  async () => {
+    const operation = OPERATIONS.find(({ id }) => id === 'convert-documents')
+    if (!operation) throw new Error('Missing built-in document conversion')
+    const response = await proxyConversionRequest(
+      request(
+        operation,
+        {
+          conversionStages: JSON.stringify([
+            { op: 'clear-metadata' },
+            { op: 'optimize', imageQuality: 85, maxImageDpi: 150 },
+            { op: 'extract-text', dropPdf: true },
+          ]),
+        },
+        [new File(['{\\rtf1\\ansi Gotenui report\\par}'], 'report.rtf')],
+      ),
+    )
+    if (!response.ok) throw new Error(await response.text())
+    expect(response.headers.get('content-type')).toContain('text/plain')
+    expect(await response.text()).toContain('Gotenui report')
+  },
+  120_000,
+)
+
 test.skipIf(!supportsV910)(
   'Gotenberg 9.10 exports tracked Office deletions only when explicitly requested',
   async () => {
@@ -1209,7 +1276,7 @@ test.skipIf(!isV9)(
 test.skipIf(!supportsV93)(
   'Gotenberg 9.3 refuses oversized renders without allocating the requested pixels',
   async () => {
-    // The pinned 9.3 image uses the default 50-million-pixel rendering limit.
+    // The default limit is 50 million pixels per rendered page.
     // 1200 DPI exceeds it even for a single A4 page, and must fail before drawing.
     const response = await convertV9('render-pages', { format: 'png', dpi: '1200' })
     expect(response.status).toBe(400)
@@ -2944,7 +3011,11 @@ test.skipIf(!isV9)(
       request(html, {
         source:
           '<!doctype html><html lang="en"><head><title>Compliance</title></head><body><h1>Accessible PDF</h1><p>A short paragraph.</p></body></html>',
-        fields: { pdfaProfile: 'PDF/A-2b', pdfuaProfile: 'PDF/UA-1' },
+        fields: {
+          pdfaProfile: 'PDF/A-2b',
+          pdfuaProfile: 'PDF/UA-1',
+          ...(minorVersion >= 17 ? { v9Title: 'Compliance', v9Language: 'en' } : {}),
+        },
       }),
     )
     if (!converted.ok) {

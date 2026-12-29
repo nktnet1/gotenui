@@ -1,5 +1,8 @@
 /** Definition for the office-pdf Gotenberg operation. */
+import { documentMargins, orientation, spreadsheetFields } from '#/tools/shared/document-fields'
 import {
+  failOnLimitReached,
+  failOnMissingFonts,
   officeCompression,
   officeOutput,
   officePaperDimensions,
@@ -37,7 +40,43 @@ export const operation: Operation = {
         'Gotenberg 9.9+ uses this locale for number, date, currency, and fallback paper-size formatting. Leave blank to preserve the server default.',
     },
     ...officePaperDimensions,
-    { name: 'landscape', label: 'Landscape orientation', kind: 'toggle' },
+    orientation,
+    ...documentMargins,
+    ...spreadsheetFields.map((field) =>
+      field.name === 'repeatRows' ? { ...field, max: 1048576 } : field,
+    ),
+    {
+      ...failOnMissingFonts,
+      minGotenbergMinor: 12,
+      description: 'Gotenberg 9.12+. Stop if a missing font would affect the document layout.',
+    },
+    failOnLimitReached,
+    {
+      name: 'downscaleImagesTo',
+      label: 'Limit picture size before opening (pixels)',
+      kind: 'number',
+      integer: true,
+      min: 0,
+      supportedGotenbergMajors: [9],
+      minGotenbergMinor: 14,
+      section: 'compression',
+      placeholder: '3072',
+      description:
+        'Gotenberg 9.14+. Limit the longest edge of embedded images to reduce memory use. Zero disables downscaling.',
+    },
+    {
+      name: 'pagesPerExport',
+      label: 'Pages per export',
+      kind: 'number',
+      integer: true,
+      min: 0,
+      supportedGotenbergMajors: [9],
+      minGotenbergMinor: 15,
+      section: 'compression',
+      placeholder: '10',
+      description:
+        'Gotenberg 9.15+. Export large documents in parts and combine them into one PDF. Zero disables this limit.',
+    },
     { name: 'singlePageSheets', label: 'Single page per sheet', kind: 'toggle' },
     { name: 'skipEmptyPages', label: 'Skip blank pages', kind: 'toggle', advanced: true },
     {
@@ -69,7 +108,7 @@ export const operation: Operation = {
       label: 'Export only notes pages',
       kind: 'toggle',
       advanced: true,
-      description: 'Requires Export slide notes pages.',
+      description: 'Before Gotenberg 9.17, also enable Export slide notes pages.',
     },
     {
       name: 'exportNotesInMargin',

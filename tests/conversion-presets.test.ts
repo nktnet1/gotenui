@@ -408,7 +408,7 @@ it('never saves destructive redaction acknowledgements as reusable settings', ()
   ] as const) {
     const op = requiredOperation(id)
     expect(op.fields.some((definition) => definition.name === field)).toBe(true)
-    expect(reusableFieldNames(op)).toEqual([])
+    expect(reusableFieldNames(op)).toEqual(id === 'pdf-pipeline' ? ['failOnLimitReached'] : [])
     expect(capturePresetFields(op, { [field]: true })).toEqual({})
     expect(() => upsertPreset([], op, 'Unsafe', { [field]: true }, firstId)).toThrow(
       /no reusable settings/,

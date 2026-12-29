@@ -31,5 +31,6 @@ export type Download = {
   preview?: string
   trace?: string
   remediation?: RemediationReport
+  warnings?: string[]
   validation?: PdfValidationResult[]
 }

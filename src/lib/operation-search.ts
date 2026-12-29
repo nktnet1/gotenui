@@ -6,7 +6,12 @@ const KEYWORDS: Readonly<Record<string, string>> = {
   'html-pdf': 'markup web page template html5 render print',
   'markdown-pdf': 'md readme markdown text document',
   'office-pdf':
-    'doc docx word xls xlsx excel ppt pptx powerpoint slides spreadsheet libreoffice odt ods odp',
+    'doc docx word xls xlsx excel ppt pptx powerpoint slides spreadsheet libreoffice odt ods odp csv tsv',
+  'convert-documents':
+    'built-in slim litho docx xlsx pptx odt ods odp csv tsv txt email eml msg epub rtf image png jpg webp svg svgz emf wmf emz wmz',
+  'convert-html': 'built-in slim litho static HTML CSS',
+  'convert-markdown': 'built-in slim litho static markdown md readme',
+  'clear-metadata': 'remove delete strip erase document properties xmp author title dates',
   'url-shot': 'url screen capture webpage website browser image snapshot',
   'html-shot': 'html screen capture image snapshot render',
   'markdown-shot': 'md screen capture image snapshot',

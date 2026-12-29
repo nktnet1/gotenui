@@ -7,13 +7,36 @@ export const operation: Operation = {
   supportedGotenbergMajors: [8, 9],
   title: 'Optimize PDFs',
   group: 'PDF tools',
-  summary:
-    'Optimize PDF files. Gotenberg 9 uses lossless optimization; Gotenberg 8 offers an image-quality slider.',
+  summary: 'Reduce file size. On Gotenberg 9.17+, optionally trade image detail for a smaller PDF.',
   path: '/forms/pdfengines/optimize',
   docs: 'manipulate-pdfs/optimize-pdfs',
   ...pdfFiles,
   fields: [
     v9DropSignatures,
+    {
+      name: 'v9ImageQuality',
+      label: 'JPEG image quality',
+      kind: 'number',
+      integer: true,
+      min: 1,
+      max: 100,
+      supportedGotenbergMajors: [9],
+      minGotenbergMinor: 17,
+      description:
+        'Gotenberg 9.17+. Re-encode eligible images at quality 1–100. Leave blank to avoid lossy recompression.',
+    },
+    {
+      name: 'v9MaxImageDpi',
+      label: 'Maximum image DPI',
+      kind: 'number',
+      integer: true,
+      min: 1,
+      supportedGotenbergMajors: [9],
+      minGotenbergMinor: 17,
+      placeholder: '150',
+      description:
+        'Gotenberg 9.17+. Downsample higher-resolution images. Leave blank to preserve resolution.',
+    },
     {
       name: 'imageQuality',
       supportedGotenbergMajors: [8],

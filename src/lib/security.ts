@@ -108,7 +108,9 @@ export function downloadFilename(header: string | null, fallback: string): strin
 
 /** Compare the media type itself, not a prefix of an unrelated type. */
 export function responseMediaType(contentType: string | null): string | undefined {
-  return contentType?.split(';')[0]?.trim().toLowerCase() || undefined
+  const type = contentType?.split(';')[0]?.trim().toLowerCase()
+  // A wildcard describes an accepted response, never a received media type.
+  return type && type !== '*' ? type : undefined
 }
 
 export function responseExtension(contentType: string | null): string {

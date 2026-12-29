@@ -602,7 +602,9 @@ test('LibreOffice native source password stays separate from output PDF encrypti
     { pageLayout: '-1' },
   ]
   for (const fields of invalidOfficeFields) {
-    assert.throws(() => validatePayload(request('office-pdf', fields)))
+    assert.throws(() =>
+      validatePayload({ ...request('office-pdf', fields), expectedBackendVersion: '9.16.0' }),
+    )
   }
   assert.throws(
     () => validatePayload({ ...request('url-pdf'), advanced: { password: 'wrong-route' } }),

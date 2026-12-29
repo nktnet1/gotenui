@@ -7,8 +7,12 @@
 import { operation as autotag } from '#/tools/autotag/config'
 import { operation as bookmarksRead } from '#/tools/bookmarks-read/config'
 import { operation as bookmarksWrite } from '#/tools/bookmarks-write/config'
+import { operation as clearMetadata } from '#/tools/clear-metadata/config'
 import { operation as composePages } from '#/tools/compose-pages/config'
 import { operation as convertColors } from '#/tools/convert-colors/config'
+import { operation as convertDocuments } from '#/tools/convert-documents/config'
+import { operation as convertHtml } from '#/tools/convert-html/config'
+import { operation as convertMarkdown } from '#/tools/convert-markdown/config'
 import { operation as decrypt } from '#/tools/decrypt/config'
 import { operation as deletePages } from '#/tools/delete-pages/config'
 import { operation as detach } from '#/tools/detach/config'
@@ -54,6 +58,9 @@ export const OPERATIONS: readonly Operation[] = [
   htmlPdf,
   markdownPdf,
   officePdf,
+  convertDocuments,
+  convertHtml,
+  convertMarkdown,
   urlShot,
   htmlShot,
   markdownShot,
@@ -68,6 +75,7 @@ export const OPERATIONS: readonly Operation[] = [
   stamp,
   metadataRead,
   metadataWrite,
+  clearMetadata,
   bookmarksRead,
   bookmarksWrite,
   embed,

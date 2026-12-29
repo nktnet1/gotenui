@@ -6,6 +6,8 @@ import {
   fixedRouteResponseTypes,
   isNamedAttachmentResponse,
 } from '#/lib/conversion-response'
+import { documentInputIssue, isDocumentConversion, isPageInput } from '#/lib/document-formats'
+import { filenameKey } from '#/lib/file-names'
 import { createGotenbergForm, REQUEST_TIMEOUT_MS, type ServerStatus } from '#/lib/gotenberg-client'
 import { adaptConversionForm } from '#/lib/gotenberg-conversion-adapter'
 import { adaptPdfForm } from '#/lib/gotenberg-pdf-adapter'
@@ -17,6 +19,7 @@ import {
   type SupportedGotenbergMajor,
   sameGotenbergApiVersion,
 } from '#/lib/gotenberg-version'
+import { conversionWarnings } from '#/lib/gotenberg-warnings'
 import { multipartBody } from '#/lib/multipart-body'
 import { parseMultipartRequest } from '#/lib/multipart-request.server'
 import {
@@ -25,7 +28,6 @@ import {
 } from '#/lib/oauth2-client-credentials.server'
 import {
   conversionPipelineResponseTypes,
-  isStandaloneAttachmentExtraction,
   type PdfPipelineStage,
   pdfStageAssetNames,
   pipelineMayPreservePdfHeader,
@@ -51,7 +53,7 @@ import {
   publicServerConnections,
   requireServerConnection,
 } from '#/lib/server-connections.server'
-import { sourceDocumentReason } from '#/lib/source-documents'
+import { isV9SourceDocument, sourceDocumentReason } from '#/lib/source-documents'
 import { uiFeatures } from '#/lib/ui-features.server'
 import {
   type ConversionPayload,
@@ -323,6 +325,8 @@ function copyUpstreamDiagnostics(upstream: Response, headers: Headers): void {
   // unexpected log/UI content. This matches the request trace grammar.
   if (trace && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(trace))
     headers.set('Gotenberg-Trace', trace)
+  const warnings = conversionWarnings(upstream.headers)
+  if (warnings.length) headers.set('Gotenberg-Warnings', warnings.join(', '))
   const residual = upstream.headers.get('Gotenberg-Remediation-Residual')
   const rolledBack = upstream.headers.get('Gotenberg-Remediation-Rolled-Back')
   if (residual !== null || rolledBack !== null) {
@@ -397,7 +401,7 @@ function allowedConversionContentTypes(
   const primaryType = expectedConversionContentType(operation.output, payload.fields.format)
   if (operation.output !== 'pdf') return [primaryType]
 
-  if (operation.id === 'office-pdf' && archives.length) {
+  if (isDocumentConversion(operation.input) && archives.length) {
     return ['application/pdf', 'application/zip']
   }
 
@@ -412,7 +416,7 @@ function allowedConversionContentTypes(
     operation.input === 'pdf' ? archiveEntryNames.filter((name) => /\.pdf$/i.test(name)).length : 0
   const multipleDocuments =
     files.length + remoteDocuments + archivedPdfDocuments > 1 &&
-    ((operation.input === 'office' && payload.fields.merge !== true) ||
+    ((isDocumentConversion(operation.input) && payload.fields.merge !== true) ||
       (operation.input === 'pdf' && operation.id !== 'merge'))
   const splitMode = payload.fields.splitMode ?? payload.advanced.splitMode
   const postProcessingSplit = splitMode === 'pages' || splitMode === 'intervals'
@@ -590,7 +594,15 @@ export async function proxyConversionRequest(
   // inspect only their bounded directory metadata to catch wrong source types,
   // collisions with generated documents, and invalid ZIP structures.
   const archiveEntryNames = archives.length
-    ? await validateZipInputs(operation, payload, files, auxiliary, stageFiles, archives)
+    ? await validateZipInputs(
+        operation,
+        payload,
+        files,
+        auxiliary,
+        stageFiles,
+        archives,
+        version.minor,
+      )
     : []
   const legacy = createGotenbergForm(
     operation,
@@ -607,7 +619,16 @@ export async function proxyConversionRequest(
   )
   const { path, form } =
     operation.input === 'pdf'
-      ? adaptPdfForm(operation, payload, legacy, major, auxiliary, archives, archiveEntryNames)
+      ? adaptPdfForm(
+          operation,
+          payload,
+          legacy,
+          major,
+          auxiliary,
+          archives,
+          archiveEntryNames,
+          version.minor,
+        )
       : {
           path: operation.path,
           form: adaptConversionForm(
@@ -618,35 +639,55 @@ export async function proxyConversionRequest(
             stageFiles,
             archives,
             archiveEntryNames,
+            version.minor,
           ),
         }
   if (major === 9) {
-    validateAssetFilenameRegistration(form, archiveEntryNames, path.startsWith('/forms/chromium/'))
+    validateAssetFilenameRegistration(form, archiveEntryNames, isPageInput(operation.input))
   }
   const forwardedStages =
     major === 9 ? (JSON.parse(String(form.get('stages') ?? '[]')) as PdfPipelineStage[]) : []
-  if (major === 9 && (operation.input === 'pdf' || operation.input === 'office')) {
+  if (major === 9 && (operation.input === 'pdf' || isDocumentConversion(operation.input))) {
     // Count the actual multipart inputs, not hints or all downloaded resources.
     const downloads = JSON.parse(String(form.get('downloadFrom') ?? '[]')) as {
       filename?: string
     }[]
+    // LibreOffice ignores unrelated archive entries. The built-in converter
+    // checks every entry against its supported formats, even in mixed ZIPs.
+    const archiveInputs =
+      operation.input === 'office'
+        ? archiveEntryNames.filter((name) =>
+            isV9SourceDocument('office', name, undefined, version.minor),
+          )
+        : archiveEntryNames
     const names = [
       ...form.getAll('files').flatMap((entry) => (entry instanceof File ? [entry.name] : [])),
-      ...archiveEntryNames,
+      ...archiveInputs,
       ...downloads.map(({ filename }) => filename || undefined),
     ]
-    const reason = sourceDocumentReason(
-      operation.input,
-      names,
-      new Set(pdfStageAssetNames(forwardedStages)),
-    )
+    const assets = new Set(pdfStageAssetNames(forwardedStages))
+    if (isDocumentConversion(operation.input)) {
+      const issue = documentInputIssue(
+        operation.input,
+        payload.fields,
+        names.filter((name) => !name || !assets.has(filenameKey(name))),
+        version.minor,
+      )
+      if (issue) throw new InputError(issue.message, issue.status)
+    }
+    const reason = sourceDocumentReason(operation.input, names, assets, version.minor)
     if (reason) throw new InputError(reason)
   }
-  const extractsAttachment = isStandaloneAttachmentExtraction(
-    operation.id,
-    payload.fields.stages,
-    payload.fields.acknowledgedRedaction === true,
+  const allowedTypes = allowedConversionContentTypes(
+    operation,
+    payload,
+    files,
+    archives,
+    archiveEntryNames,
+    forwardedStages,
   )
+  // Only a final reader that can return a lone attachment permits arbitrary named content.
+  const extractsAttachment = allowedTypes.includes('*')
   const upstream = await fetcher(joinURL(url, path), {
     method: 'POST',
     ...fetchOptions(request),
@@ -711,14 +752,6 @@ export async function proxyConversionRequest(
     }
     return new Response(null, { status: upstream.status, headers })
   }
-  const allowedTypes = allowedConversionContentTypes(
-    operation,
-    payload,
-    files,
-    archives,
-    archiveEntryNames,
-    forwardedStages,
-  )
   const upstreamContentType = upstream.headers.get('content-type')
   const returnedType = responseMediaType(upstreamContentType)
   // An extracted attachment has its own MIME type, which may be anything.

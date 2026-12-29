@@ -1,4 +1,5 @@
 import { generatedChromiumFilenames } from '#/lib/chromium-documents'
+import { documentExtensions, isDocumentConversion, isPageInput } from '#/lib/document-formats'
 import {
   decodeFilenameBytes,
   effectiveRemoteFilename,
@@ -210,6 +211,7 @@ export async function validateZipInputs(
   auxiliary: readonly File[],
   stageFiles: readonly File[],
   archives: readonly File[],
+  minor?: number,
 ): Promise<string[]> {
   if (!archives.length) return []
   const localSources = new Set(files.map(({ name }) => filenameKey(name)))
@@ -230,7 +232,8 @@ export async function validateZipInputs(
       }),
     ),
   )
-  const extensions = officeExtensionSetForMajor(9)
+  const extensions =
+    operation.input === 'documents' ? documentExtensions() : officeExtensionSetForMajor(9, minor)
   const stages =
     operation.id === 'pdf-pipeline'
       ? parsePdfPipeline(String(payload.fields.stages ?? ''), {
@@ -268,10 +271,7 @@ export async function validateZipInputs(
       // Protect all Chromium resources and named PDF-stage assets, but keep
       // duplicate PDF/Office source documents eligible for auto-numbering.
       const isStageAsset = stageAssets.has(normalizedName)
-      if (
-        remoteNames.has(flatName) &&
-        (operation.path.startsWith('/forms/chromium/') || isStageAsset)
-      ) {
+      if (remoteNames.has(flatName) && (isPageInput(operation.input) || isStageAsset)) {
         invalidArchive(archive.name, `filename collides with a remote asset: ${label}.`)
       }
       // Gotenberg resolves entries as named input files; compare basenames
@@ -280,7 +280,7 @@ export async function validateZipInputs(
       const isSourceDocument =
         !isStageAsset &&
         ((operation.input === 'pdf' && suffix === '.pdf') ||
-          (operation.id === 'office-pdf' && extensions.has(suffix)))
+          (isDocumentConversion(operation.input) && extensions.has(suffix)))
       // Gotenberg's uniqueFilename registers colliding source documents as
       // "name (2).pdf", "name (3).pdf", etc. The same applies inside ZIPs.
       // Do not accept ambiguous collisions involving named stage assets or
@@ -311,7 +311,7 @@ export async function validateZipInputs(
   // Gotenberg treats PDFs/Documents consumed by stages as assets, not source
   // inputs. Catch asset-only archives before forwarding them upstream.
   if (
-    (operation.input === 'pdf' || operation.id === 'office-pdf') &&
+    (operation.input === 'pdf' || isDocumentConversion(operation.input)) &&
     !files.length &&
     remoteSources.length === 0 &&
     !extracted.some((name) => {
@@ -323,7 +323,9 @@ export async function validateZipInputs(
     throw new InputError(
       operation.input === 'pdf'
         ? 'The PDF ZIP must contain at least one source PDF not reserved by a pipeline stage, or include a separate PDF input.'
-        : 'The Office ZIP must contain at least one source document not reserved by a pipeline stage, or include a separate Office input.',
+        : operation.input === 'documents'
+          ? 'Upload a source document in a supported built-in format or include one in the ZIP.'
+          : 'The Office ZIP must contain at least one source document not reserved by a pipeline stage, or include a separate Office input.',
     )
   }
   if (operation.input === 'pdf') {

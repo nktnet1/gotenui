@@ -600,6 +600,33 @@ describe('browser-managed batch queue', () => {
     queue.dispose()
   })
 
+  it('shows Gotenberg conversion warnings alongside remediation findings in the batch queue', async () => {
+    const { queue } = queueWith(async () => ({
+      ...pdf(),
+      warnings: ['resource-no-network', 'attachment-removed'],
+      remediation: { residual: 1, rolledBack: 0 },
+    }))
+    queue.enqueue({
+      ...input(),
+      candidate: {
+        operation: 'convert-documents',
+        fields: {},
+        advanced: {},
+        expectedBackendVersion: '9.18.0',
+      },
+      files: [new File(['mail'], 'report.eml')],
+    })
+    queue.start()
+    await tick()
+    const job = queue.getSnapshot().jobs[0]
+    expect(job?.status).toBe('completed')
+    expect(job?.review).toContain('1 unresolved')
+    const html = renderToStaticMarkup(createElement(BrowserBatchQueuePanel, { queue }))
+    expect(html).toContain('resource-no-network')
+    expect(html).toContain('attachment-removed')
+    queue.dispose()
+  })
+
   it('keeps incomplete remediation diagnostics visible on a completed batch download', async () => {
     const { queue } = queueWith(async () => ({
       ...pdf(),

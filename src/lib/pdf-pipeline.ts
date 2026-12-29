@@ -112,6 +112,14 @@ export const PDF_PIPELINE_STAGES = [
     fields: ['source', 'sourcePage', 'pages', 'position', 'x', 'y', 'scale', 'opacity', 'rotation'],
   },
   {
+    op: 'clear-metadata',
+    label: 'Clear metadata',
+    description:
+      'Remove all document properties and XMP metadata (9.11+). Follow with set-metadata to supply replacements.',
+    options: {},
+    fields: ['dropSignatures'],
+  },
+  {
     op: 'set-metadata',
     label: 'Set metadata',
     description:
@@ -196,7 +204,7 @@ export const PDF_PIPELINE_STAGES = [
     label: 'Extract attachments',
     description: 'Download embedded files. Must be the final stage (Gotenberg 9.1+).',
     options: {},
-    fields: ['name'],
+    fields: ['name', 'dropPdf'],
   },
   {
     op: 'extract-text',
@@ -204,13 +212,13 @@ export const PDF_PIPELINE_STAGES = [
     description:
       'Save UTF-8 text (.txt) or structured Markdown (.md, Gotenberg 9.8+). Scanned pages need external OCR. Final stage (9.1+).',
     options: {},
-    fields: ['pages', 'format', 'invisible', 'artifacts', 'annotations'],
+    fields: ['pages', 'format', 'invisible', 'artifacts', 'annotations', 'dropPdf'],
   },
   {
     op: 'optimize',
     label: 'Optimise',
     description:
-      'Losslessly optimise PDF contents. Gotenberg 9.9+ compressStreams controls compression of uncompressed PDF streams (enabled by default).',
+      'Lossless by default. Gotenberg 9.17+ also accepts imageQuality (1–100) and maxImageDpi (positive integer) to reduce image detail.',
     options: {},
     fields: [
       'objectStreams',
@@ -218,6 +226,8 @@ export const PDF_PIPELINE_STAGES = [
       'recompressImages',
       'compressStreams',
       'subsetFonts',
+      'imageQuality',
+      'maxImageDpi',
       'dropSignatures',
     ],
   },
@@ -238,10 +248,12 @@ export const PDF_PIPELINE_STAGES = [
   {
     op: 'remediate',
     label: 'Remediate PDF',
-    description: 'Repair PDF/A, PDF/UA or Factur-X conformance.',
+    description:
+      'Repair PDF/A, PDF/UA or Factur-X conformance. For PDF/UA, supply missing title and language (9.17+).',
     options: { profile: 'PDF/A-2b' },
     fields: [
       'profile',
+      'title',
       'language',
       'aggressive',
       'figureAltText',
@@ -281,7 +293,7 @@ export const PDF_PIPELINE_STAGES = [
     description:
       'Render final PDF pages as PNG/JPEG. Must be last. Gotenberg 9.3+ may require lower DPI if the server pixel budget is exceeded.',
     options: { pages: '1', format: 'png' },
-    fields: ['pages', 'dpi', 'format', 'quality'],
+    fields: ['pages', 'dpi', 'format', 'quality', 'dropPdf'],
   },
 ] as const
 
@@ -447,7 +459,16 @@ function validateStage(stage: PdfPipelineStage): void {
       throw new InputError(`${name}: "${key}" must be a finite number.`)
     }
   }
-  for (const key of ['angle', 'at', 'every', 'sourcePage', 'dpi', 'quality']) {
+  for (const key of [
+    'angle',
+    'at',
+    'every',
+    'sourcePage',
+    'dpi',
+    'quality',
+    'imageQuality',
+    'maxImageDpi',
+  ]) {
     const value = stage[key]
     if (!absent(value) && !integer(value, key === 'at' || key === 'sourcePage' ? 0 : 1)) {
       // Rotation allows negative multiples of 90 as well as zero.
@@ -467,6 +488,7 @@ function validateStage(stage: PdfPipelineStage): void {
     'subsetFonts',
     'aggressive',
     'pades',
+    'dropPdf',
     'dropSignatures',
   ]) {
     if (!absent(stage[key]) && typeof stage[key] !== 'boolean') {
@@ -691,6 +713,10 @@ function validateStage(stage: PdfPipelineStage): void {
     case 'detach':
       requiredText(stage, 'name')
       break
+    case 'optimize':
+      if (!absent(stage.imageQuality) && !integer(stage.imageQuality, 1, 100))
+        throw new InputError('optimize: imageQuality must be an integer from 1 to 100.')
+      break
     case 'extract-attachments':
       // A missing or empty name extracts every attachment; non-empty names match exactly.
       break
@@ -906,7 +932,6 @@ export function parsePdfPipeline(
     context.assetNames && new Set(context.assetNames.map((name) => name.normalize('NFC')))
   const stages: PdfPipelineStage[] = []
   const counts = new Map<string, number>()
-  let hasDecryption = false
   let hasSigning = false
   let hasEncryption = false
   let hasPdfa = false
@@ -925,7 +950,6 @@ export function parsePdfPipeline(
     counts.set(op, previous + 1)
     if (op === 'decrypt') {
       if (index !== 0) throw new InputError('Decryption must be the first stage.')
-      hasDecryption = true
     }
     if (
       ['render', 'extract-attachments', 'extract-text'].includes(op) &&
@@ -988,8 +1012,6 @@ export function parsePdfPipeline(
       )
     stages.push(stage)
   }
-  if (hasDecryption && hasSigning)
-    throw new InputError('Decrypting and signing must be separate requests.')
   if (hasEncryption && hasSigning)
     throw new InputError('Encrypting and signing cannot be combined.')
   if (
@@ -1030,35 +1052,25 @@ export function pipelineMayPreservePdfHeader(stages: readonly PdfPipelineStage[]
   return stages.length > 0 && stages.every(({ op }) => incremental.has(op))
 }
 
-/** Only a standalone extraction can return an individual embedded attachment.
- * Conversion-time extraction and multi-stage pipelines return generated ZIPs.
+/** A lone reader on a PDF route already omits the input. A conversion or
+ * multi-stage pipeline includes its generated PDFs unless dropPdf is set.
  */
-export function isStandaloneAttachmentExtraction(
-  operationId: string,
-  rawStages: string | boolean | undefined,
-  acknowledgedRedaction = false,
-): boolean {
-  if (operationId === 'extract-attachments') return true
-  if (operationId !== 'pdf-pipeline' || typeof rawStages !== 'string') return false
-  const stages = parsePdfPipeline(rawStages, { acknowledgedRedaction })
-  return stages.length === 1 && stages[0]?.op === 'extract-attachments'
-}
-
-/** Narrow accepted response media types to the actual stages requested. */
-export function pipelineResponseTypes(stages: readonly PdfPipelineStage[]): readonly string[] {
-  const render = stages.at(-1)
-  if (render?.op === 'render')
-    return stages.length === 1
-      ? [render.format === 'jpeg' ? 'image/jpeg' : 'image/png', 'application/zip']
+export function pipelineResponseTypes(
+  stages: readonly PdfPipelineStage[],
+  conversion = false,
+): readonly string[] {
+  const reader = stages.at(-1)
+  const onlyFiles = (!conversion && stages.length === 1) || reader?.dropPdf === true
+  if (reader?.op === 'render')
+    return onlyFiles
+      ? [reader.format === 'jpeg' ? 'image/jpeg' : 'image/png', 'application/zip']
       : ['application/zip']
-  // A sole extraction returns extracted files only; combined stages also return
-  // the processed PDF(s) alongside the extracted files, always as a ZIP.
-  if (render?.op === 'extract-text')
-    return stages.length === 1
-      ? [render.format === 'markdown' ? 'text/markdown' : 'text/plain', 'application/zip']
+  if (reader?.op === 'extract-text')
+    return onlyFiles
+      ? [reader.format === 'markdown' ? 'text/markdown' : 'text/plain', 'application/zip']
       : ['application/zip']
-  if (render?.op === 'extract-attachments')
-    return stages.length === 1 ? ['*', 'application/zip'] : ['application/zip']
+  if (reader?.op === 'extract-attachments')
+    return onlyFiles ? ['*', 'application/zip'] : ['application/zip']
   // Merge collapses all current documents into exactly one. Subsequent edits
   // preserve that document count; only a later split can produce a ZIP again.
   // The final read operations above are different: they add rendered/extracted
@@ -1070,13 +1082,10 @@ export function pipelineResponseTypes(stages: readonly PdfPipelineStage[]): read
   return ['application/pdf', 'application/zip']
 }
 
-/** Conversion routes include newly converted PDFs alongside final extraction results. */
 export function conversionPipelineResponseTypes(
   stages: readonly PdfPipelineStage[],
 ): readonly string[] {
-  return ['render', 'extract-text', 'extract-attachments'].includes(stages.at(-1)?.op ?? '')
-    ? ['application/zip']
-    : pipelineResponseTypes(stages)
+  return pipelineResponseTypes(stages, true)
 }
 
 /** Do not echo secrets in the visual preview (the upstream payload still contains them). */
