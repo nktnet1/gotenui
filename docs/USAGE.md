@@ -35,7 +35,7 @@ For Gotenberg 9 **Office to PDF**, a requested PDF/A or PDF/UA profile uses nati
 The three **(built-in)** tools work on the full and slim images. Use **Documents to PDF (built-in)** for modern Word, Excel, PowerPoint, OpenDocument, text, CSV, TSV and image files. Gotenberg 9.18 also supports RTF, email (`.eml` and `.msg`), EPUB, Windows metafiles and compressed SVG. Use **Office to PDF** for older binary Office formats such as `.doc` and `.xls` on an instance with LibreOffice.
 
 - Choose local files, a ZIP or remote inputs. Give remote files a name with the right extension. Use **Merge** to combine documents before running a PDF pipeline.
-- The built-in HTML and Markdown tools print static content. Choose a Chromium tool for JavaScript. A single Markdown file works without a template. For multiple sources, Gotenui generates a template in document order unless you supply one.
+- The built-in HTML and Markdown tools print static content. Choose a Chromium tool for JavaScript. A single Markdown file works without a template. For multiple sources added in the editor, Gotenui generates a template in document order unless you supply one. To include more Markdown from a ZIP or remote download, provide an `index.html` template that names those files with `toHTML`.
 - Add a header or footer and set the pages on which it appears. For example, `!1` skips the cover. The first printed page number can be zero. Page selectors still start at one.
 - For presentations, set the number of slides on each handout page or include slide notes. Options specific to a source format need at least one matching file in the request.
 
@@ -53,6 +53,7 @@ Chromium can ignore resource load failures on selected domains and their subdoma
 - On 9.17+, **Optimize PDFs** and the `optimize` stage accept `imageQuality` (1–100) and `maxImageDpi` (a positive integer). Leave both blank to keep lossless defaults.
 - Supply a fallback title and language when a document may lack them for PDF/UA remediation. From 9.17, a pipeline can decrypt before signing or timestamping.
 - On 9.18+, end a conversion or multi-stage pipeline with `render`, `extract-text` or `extract-attachments` and select **Omit the PDF from the result**. For example, `{"op":"extract-text","format":"markdown","dropPdf":true}` returns one Markdown file directly or a ZIP of multiple files.
+- When a web page conversion ends with `extract-attachments` and `dropPdf`, Gotenui leaves the output filename unset to preserve the original attachment name. If your pipeline refers to split PDFs by name or sets filename-specific bookmarks, keep the PDF in the result.
 - Check **Gotenberg warnings** in the result or batch queue. These can report missing fonts, reduced images, network pictures omitted from email or books, and attachments removed by PDF/A remediation. On supported routes, enable **Fail when a limit reduces output quality** to reject affected conversions.
 
 ### Gotenberg 9.10 tracked changes in Office documents

@@ -17,11 +17,14 @@ const paperMillimetres: Readonly<Record<string, readonly [number, number]>> = {
   Tabloid: [279.4, 431.8],
 }
 
-function pageSetupIssue(
+// Gotenberg uses Letter in these regions and A4 elsewhere for text, email and books.
+const letterRegions = new Set('BZ CA CL CO CR GT MX NI PA PH PR SV US VE'.split(' '))
+
+export function pageSetupIssue(
   fields: ConversionPayload['fields'],
-  builtIn: boolean,
-  web: boolean,
+  mode: 'office' | 'documents' | 'web' | 'text',
 ): string | null {
+  const builtIn = mode !== 'office'
   const length = (field: string) =>
     fields[field] ? goFormLength(String(fields[field])) : undefined
   const paper = paperMillimetres[String(fields.paperSize)]
@@ -38,16 +41,27 @@ function pageSetupIssue(
     if (fields[name] && (margin === undefined || !Number.isFinite(margin) || margin < 0))
       return `${name} must be a non-negative length.`
   }
-  if (web && fields.preferCssPageSize) return null
-  const width = length('paperWidth') ?? (paper ? paper[0] / 25.4 : web ? 8.5 : undefined)
-  const height = length('paperHeight') ?? (paper ? paper[1] / 25.4 : web ? 11 : undefined)
+  if (mode === 'web' && fields.preferCssPageSize) return null
+  const usesDefaultMargins = mode === 'text' || mode === 'web'
+  const region = String(fields.locale ?? '')
+    .split('-')
+    .slice(1)
+    .at(-1)
+    ?.toUpperCase()
+  const defaultPaper =
+    mode === 'web' || (region && letterRegions.has(region))
+      ? paperMillimetres.Letter
+      : paperMillimetres.A4
+  const size = paper ?? (usesDefaultMargins ? defaultPaper : undefined)
+  const width = length('paperWidth') ?? (size ? size[0] / 25.4 : undefined)
+  const height = length('paperHeight') ?? (size ? size[1] / 25.4 : undefined)
   if (width === undefined || height === undefined) return null
-  const fallback = web ? 0.39 : 0
+  const fallback = usesDefaultMargins ? 0.39 : 0
   const across = (length('marginLeft') ?? fallback) + (length('marginRight') ?? fallback)
   const down = (length('marginTop') ?? fallback) + (length('marginBottom') ?? fallback)
   const fits = (w: number, h: number) => across < w && down < h
   const perPage =
-    !web &&
+    !usesDefaultMargins &&
     paper &&
     !fields.paperWidth &&
     !fields.paperHeight &&
@@ -67,7 +81,7 @@ export function documentOptionsIssue(
 ): string | null {
   const builtIn = operation.path.startsWith('/forms/convert')
   const web = builtIn && operation.input !== 'documents'
-  const pageIssue = pageSetupIssue(fields, builtIn, web)
+  const pageIssue = pageSetupIssue(fields, web ? 'web' : builtIn ? 'documents' : 'office')
   if (pageIssue) return pageIssue
   if (builtIn) {
     if (fields.language && !/^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$/.test(String(fields.language)))
@@ -128,8 +142,9 @@ export function validTimeZone(zone: string): boolean {
   )
     return false
   try {
-    new Intl.DateTimeFormat('en', { timeZone: zone })
-    return true
+    const resolved = new Intl.DateTimeFormat('en', { timeZone: zone }).resolvedOptions().timeZone
+    // Intl folds case but Go looks up the exact name. Keep aliases such as US/Eastern.
+    return resolved === zone || resolved.toLowerCase() !== zone.toLowerCase()
   } catch {
     return false
   }

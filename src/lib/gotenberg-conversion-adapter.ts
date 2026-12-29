@@ -552,6 +552,7 @@ export function adaptConversionForm(
           operation.input === 'documents' ? 'documents' : 'office',
           name,
           referenced,
+          minor,
         )
       const remoteSources = remoteFilenames.filter(
         (name): name is string => name !== undefined && isDocumentSource(name),

@@ -1,3 +1,4 @@
+import { pageSetupIssue } from '#/lib/document-options'
 import type { InputKind } from '#/tools/types'
 
 export function isDocumentConversion(input: InputKind): input is 'office' | 'documents' {
@@ -98,6 +99,10 @@ export function documentInputIssue(
       if (ext === '.csv' || ext === '.tsv') kinds.add('csv')
       if (otherSheets.has(ext)) kinds.add('otherSheet')
     }
+  }
+  if (builtIn && (kinds.has('text') || kinds.has('email') || kinds.has('book'))) {
+    const issue = pageSetupIssue(fields, 'text')
+    if (issue) return invalid(issue)
   }
   if (builtIn && fields.singlePage) {
     if ((kinds.has('word') || kinds.has('email')) && fields.pages)

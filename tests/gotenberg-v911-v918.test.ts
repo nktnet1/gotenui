@@ -10,7 +10,9 @@ import { convertWithGotenberg } from '#/lib/gotenberg-client'
 import { proxyConversionRequest } from '#/lib/gotenberg-proxy.server'
 import { conversionWarnings } from '#/lib/gotenberg-warnings'
 import { parsePdfPipeline, pipelineResponseTypes } from '#/lib/pdf-pipeline'
+import { pdfPipelineEditorError } from '#/lib/pdf-pipeline-editor-validation'
 import { activeOperationFields, OPERATION_BY_ID, operationDefaults } from '#/tools/registry'
+import { incompatibleOperationFields } from '#/tools/shared/field-visibility'
 import { Workbench } from '#/tools/shared/tool-form'
 import { zipFixture } from './fixtures/zip'
 
@@ -144,6 +146,23 @@ describe('Gotenberg 9.11 through 9.18 boundary checks', () => {
     expect(path).toBe('/forms/pdf/clear-metadata')
     expect(form.get('dropSignatures')).toBe('true')
   })
+  it.each(['html-shot', 'markdown-shot', 'url-shot'])(
+    'flags a configured WebP quality on %s when switching to a legacy server',
+    (id) => {
+      const shot = spec(id)
+      const settings = { format: 'webp', quality: '83' }
+      for (const version of ['8.40.0', '9.16.0']) {
+        expect(incompatibleOperationFields(shot, settings, version)).toEqual([
+          { name: 'quality', reason: expect.stringMatching(/WebP.*9\.17/) },
+        ])
+        expect(incompatibleOperationFields(shot, { format: 'webp' }, version)).toEqual([])
+        for (const format of ['jpeg', 'png']) {
+          expect(incompatibleOperationFields(shot, { ...settings, format }, version)).toEqual([])
+        }
+      }
+      expect(incompatibleOperationFields(shot, settings, '9.17.0')).toEqual([])
+    },
+  )
   it('keeps WebP quality and the wider viewport bounds on 9.17+', async () => {
     const settings = {
       format: 'webp',
@@ -172,11 +191,20 @@ describe('Gotenberg 9.11 through 9.18 boundary checks', () => {
       )
     }
   })
+  it('preserves valid time zone aliases in Chromium requests', async () => {
+    const server = backend(18)
+    for (const timezone of ['US/Eastern', 'UTC', 'Etc/GMT+5']) {
+      const { form } = await server.submit('html-pdf', { timezone }, [], { source: 'Hi' })
+      expect(form.get('timezone')).toBe(timezone)
+    }
+  })
   it('rejects misspelled zones, bad locales and incompatible settings before conversion', async () => {
     const server = backend(18)
     const cases: Record<string, string>[] = [
       { timezone: '../UTC' },
       { timezone: 'Mars/Phobos' },
+      { timezone: 'australia/sydney' },
+      { timezone: 'utc' },
       { locale: 'de_DE' },
       { deviceScaleFactor: '11' },
       { ignoreResourceLoadingFailedDomains: 'ads.test' },
@@ -288,6 +316,71 @@ describe('built-in and LibreOffice conversion', () => {
       /Unsupported/,
     )
   })
+  it('counts only supported Office sources in older ZIPs while keeping unrelated entries', async () => {
+    const server = backend(16)
+    const archive = zipFixture({ 'report.docx': 'report', 'data.TSV': 'sidecar' })
+    const options = { expectedBackendVersion: '9.16.0' }
+    const result = await server.submit('office-pdf', {}, [], options, [], [archive])
+    expect(result.form.has('archives')).toBe(true)
+    await expect(
+      server.submit('office-pdf', {}, [], options, [], [zipFixture({ 'only.tsv': 'data' })]),
+    ).rejects.toThrow(/Office ZIP/)
+    await expect(
+      server.submit('office-pdf', {}, [fixture('report.docx'), fixture('data.tsv')], options),
+    ).rejects.toThrow(/9\.17/)
+    expect(server.calls).toHaveLength(1)
+    await backend(17).submit('office-pdf', { csvDetectTypes: false }, [], {}, [], [archive])
+  })
+  it('resolves split output names using the Office inputs the server converts', async () => {
+    const archives = [zipFixture({ 'report.docx': 'report', 'data.tsv': 'data' })]
+    const stages = (source: string) => ({
+      conversionStages: JSON.stringify([
+        { op: 'merge' },
+        { op: 'split', every: 1 },
+        { op: 'compose', paperSize: 'A4', placements: [{ source, x: 0 }] },
+      ]),
+    })
+    await backend(16).submit('office-pdf', {}, [], stages('report.docx_0.pdf'), [], archives)
+    await backend(17).submit('office-pdf', {}, [], stages('data.tsv_0.pdf'), [], archives)
+    await expect(
+      backend(16).submit('office-pdf', {}, [], stages('data.tsv_0.pdf'), [], archives),
+    ).rejects.toThrow(/does not match a split output/)
+  })
+  it.each(['txt', 'eml', 'msg', 'epub'])(
+    'checks default margins for built-in .%s sources, including mixed archives',
+    async (extension) => {
+      const server = backend(18)
+      const small = { paperWidth: '0.7in', paperHeight: '2in' }
+      const name = `read.${extension}`
+      await expect(server.submit('convert-documents', small, [fixture(name)])).rejects.toThrow(
+        /margins/,
+      )
+      await expect(
+        server.submit(
+          'convert-documents',
+          small,
+          [fixture('sheet.xlsx')],
+          {},
+          [],
+          [zipFixture({ [name]: 'document' })],
+        ),
+      ).rejects.toThrow(/margins/)
+      expect(server.calls).toHaveLength(0)
+      await server.submit('convert-documents', { ...small, marginLeft: '0' }, [fixture(name)])
+      await server.submit('convert-documents', small, [fixture('sheet.xlsx')])
+    },
+  )
+  it('checks the locale paper size for plain text with no explicit paper', async () => {
+    const server = backend(18)
+    const files = [fixture('text.txt')]
+    const fields = { marginRight: '8in' }
+    await expect(
+      server.submit('convert-documents', { ...fields, locale: 'en-AU' }, files),
+    ).rejects.toThrow(/margins/)
+    await server.submit('convert-documents', { ...fields, locale: 'en-US' }, files)
+    await server.submit('convert-documents', { ...fields, landscape: true }, files)
+    await server.submit('convert-documents', { ...fields, paperSize: 'Letter' }, files)
+  })
   it.each(['office-pdf', 'convert-documents'])(
     'sends %s spreadsheet settings and preserves explicit false',
     async (id) => {
@@ -395,6 +488,60 @@ describe('built-in and LibreOffice conversion', () => {
       server.submit('convert-html', { singlePage: true, pages: '1' }, [], options),
     ).rejects.toThrow(/singlePage/)
   })
+  it.each(['convert-html', 'convert-markdown'])(
+    'checks %s page selectors against the actual ZIP and remote filenames',
+    async (id) => {
+      const server = backend(18)
+      const options = { source: 'Body' }
+      const fields = { headerPages: '1', footerPages: '2-' }
+      const archives = [zipFixture({ 'assets/header.html': 'header', 'style.css': 'css' })]
+      await expect(server.submit(id, fields, [], options, [], archives)).rejects.toThrow(
+        /footerPages requires footer\.html/,
+      )
+      const remote = (name: string) => ({
+        ...options,
+        downloadFrom: [{ url: `https://example.test/${name}` }],
+      })
+      await expect(server.submit(id, fields, [], remote('logo.png'), [], archives)).rejects.toThrow(
+        /footerPages requires footer\.html/,
+      )
+      expect(server.calls).toHaveLength(0)
+      await server.submit(id, fields, [], remote('footer.html'), [], archives)
+      await server.submit(id, fields, [], { ...options, footerHtml: 'Footer' }, [], archives)
+    },
+  )
+  it('requires a template for additional Markdown in a ZIP or remote download', async () => {
+    const server = backend(18)
+    const input = { source: '# Start' }
+    const extra = [zipFixture({ 'pages/more.MD': 'more' })]
+    await expect(server.submit('convert-markdown', {}, [], input, [], extra)).rejects.toThrow(
+      /index\.html/,
+    )
+    const remote = { ...input, downloadFrom: [{ url: 'https://example.test/more.md' }] }
+    await expect(server.submit('convert-markdown', {}, [], remote)).rejects.toThrow(/index\.html/)
+    expect(server.calls).toHaveLength(0)
+    const template = '{{ toHTML "document.md" }} {{ toHTML "more.MD" }}'
+    await server.submit(
+      'convert-markdown',
+      {},
+      [],
+      { ...input, markdownTemplate: template },
+      [],
+      extra,
+    )
+    await server.submit(
+      'convert-markdown',
+      {},
+      [],
+      input,
+      [],
+      [zipFixture({ 'pages/more.MD': 'more', 'pages/index.html': template })],
+    )
+    await server.submit('convert-markdown', {}, [], {
+      ...remote,
+      markdownTemplate: template.replace('more.MD', 'more.md'),
+    })
+  })
   it('omits the template for one built-in Markdown source and generates one for multiple sources', async () => {
     const server = backend(18)
     const input = { source: '# First', markdownName: 'first.md' }
@@ -483,6 +630,73 @@ describe('9.18 pipeline responses', () => {
       expect(
         pipelineResponseTypes([{ op: 'clear-metadata' }, { ...reader, dropPdf: false }]),
       ).toEqual(['application/zip'])
+    },
+  )
+  it('rejects a literal wildcard content type in extraction responses on both sides of the proxy', async () => {
+    const response = () =>
+      new Response('data', {
+        headers: { 'content-type': '*', 'content-disposition': 'attachment; filename="data.bin"' },
+      })
+    const stages = JSON.stringify([
+      { op: 'clear-metadata' },
+      { op: 'extract-attachments', dropPdf: true },
+    ])
+    const files = [fixture('report.pdf')]
+    await expect(
+      backend(18, response).submit('pdf-pipeline', { stages }, files),
+    ).rejects.toMatchObject({ status: 502 })
+    vi.stubGlobal('fetch', async () => response())
+    await expect(
+      convertWithGotenberg(
+        target,
+        { operation: 'pdf-pipeline', fields: { stages }, advanced: {} },
+        files,
+        [],
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow(/unexpected conversion response/)
+  })
+  it.each(['html-pdf', 'convert-html'])(
+    'checks %s split references when extracting attachments without the PDF',
+    async (id) => {
+      const server = backend(
+        18,
+        () =>
+          new Response('data', {
+            headers: {
+              'content-type': 'application/octet-stream',
+              'content-disposition': 'attachment; filename="data.bin"',
+            },
+          }),
+      )
+      const reader = { op: 'extract-attachments', dropPdf: true }
+      const split = { op: 'split', every: 1 }
+      const options = { source: 'Hello', outputName: 'report', expectedBackendVersion: '9.18.0' }
+      for (const stage of [
+        { op: 'compose', paperSize: 'A4', placements: [{ source: 'report_0.pdf', x: 0 }] },
+        { op: 'merge', fileBookmarks: { labels: { 'report_0.pdf': 'First' } } },
+      ]) {
+        const conversionStages = JSON.stringify([split, stage, reader])
+        const reason = pdfPipelineEditorError(conversionStages, {
+          backendVersion: options.expectedBackendVersion,
+          outputName: options.outputName,
+          documentKind: 'single',
+          localAssetNames: [],
+          remoteJson: '',
+          remoteRows: [],
+          archivesPresent: false,
+          acknowledgedRedaction: false,
+        })
+        expect(reason).toMatch(/dropPdf/)
+        await expect(server.submit(id, {}, [], { ...options, conversionStages })).rejects.toThrow(
+          /dropPdf/,
+        )
+      }
+      expect(server.calls).toHaveLength(0)
+      await server.submit(id, {}, [], {
+        ...options,
+        conversionStages: JSON.stringify([split, { op: 'merge' }, reader]),
+      })
     },
   )
   it('limits custom extraction responses to named attachments and the correct version', async () => {

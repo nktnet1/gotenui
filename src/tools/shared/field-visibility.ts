@@ -5,6 +5,15 @@ import { hasGotenberg92PageSyntax } from '#/lib/pdf-page-selectors'
 import { isGotenberg95PaperSize } from '#/lib/pdf-paper-sizes'
 import type { FieldDefinition, Operation } from '#/tools/types'
 
+export const WEBP_QUALITY_REASON = 'WebP screenshot quality requires Gotenberg 9.17 or newer.'
+
+export function usesWebpQuality(
+  field: FieldDefinition,
+  values: Readonly<Record<string, string | boolean>>,
+): boolean {
+  return field.name === 'quality' && field.minGotenberg9 === 1 && values.format === 'webp'
+}
+
 export function isFieldVisible(
   field: FieldDefinition,
   values: Readonly<Record<string, string | boolean>>,
@@ -22,7 +31,7 @@ export function isFieldVisible(
   }
   if (!condition) return true
   const actual = values[condition.name]
-  if (field.name === 'quality' && field.minGotenberg9 === 1 && actual === 'webp') {
+  if (usesWebpQuality(field, values)) {
     const version = parseGotenbergVersion(backendVersion)
     return version?.major === 9 && version.minor >= 17
   }
@@ -173,8 +182,13 @@ export function incompatibleOperationFields(
   if (!version || (version.major !== 8 && version.major !== 9)) return []
   return operation.fields.flatMap((field) => {
     const value = values[field.name]
-    if (!isFieldVisible(field, values, backendVersion) || !isConfiguredField(field, value))
-      return []
+    if (!isConfiguredField(field, value)) return []
+    // WebP quality can become hidden solely because the connection changed.
+    if (!isFieldVisible(field, values, backendVersion)) {
+      return usesWebpQuality(field, values)
+        ? [{ name: field.name, reason: WEBP_QUALITY_REASON }]
+        : []
+    }
     const reason = legacyStandaloneOverlay
       ? `${field.label} belongs to the Gotenberg 9 overlay editor.`
       : fieldCompatibilityReason(field, backendVersion, value)

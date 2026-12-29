@@ -211,6 +211,7 @@ export async function validateZipInputs(
   auxiliary: readonly File[],
   stageFiles: readonly File[],
   archives: readonly File[],
+  minor?: number,
 ): Promise<string[]> {
   if (!archives.length) return []
   const localSources = new Set(files.map(({ name }) => filenameKey(name)))
@@ -232,7 +233,7 @@ export async function validateZipInputs(
     ),
   )
   const extensions =
-    operation.input === 'documents' ? documentExtensions() : officeExtensionSetForMajor(9)
+    operation.input === 'documents' ? documentExtensions() : officeExtensionSetForMajor(9, minor)
   const stages =
     operation.id === 'pdf-pipeline'
       ? parsePdfPipeline(String(payload.fields.stages ?? ''), {

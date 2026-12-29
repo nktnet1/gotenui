@@ -112,6 +112,7 @@ export function pdfPipelineEditorError(
         documentKind,
         [...localNames, ...remoteFilenames],
         referencedAssets,
+        version.minor,
       )
       if (reason && !localNames.length) return reason
     }
@@ -182,7 +183,8 @@ export function pdfPipelineEditorError(
     if (versionReason) return versionReason
     if (documentKind && !archivesPresent) {
       const extensionMatches = (name: string): boolean =>
-        documentKind !== 'single' && isV9SourceDocument(documentKind, name, referencedAssets)
+        documentKind !== 'single' &&
+        isV9SourceDocument(documentKind, name, referencedAssets, version?.minor)
       const remoteSources = remoteFilenames.filter(
         (name): name is string => name !== undefined && extensionMatches(name),
       )

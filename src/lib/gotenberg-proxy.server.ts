@@ -53,7 +53,7 @@ import {
   publicServerConnections,
   requireServerConnection,
 } from '#/lib/server-connections.server'
-import { sourceDocumentReason } from '#/lib/source-documents'
+import { isV9SourceDocument, sourceDocumentReason } from '#/lib/source-documents'
 import { uiFeatures } from '#/lib/ui-features.server'
 import {
   type ConversionPayload,
@@ -594,7 +594,15 @@ export async function proxyConversionRequest(
   // inspect only their bounded directory metadata to catch wrong source types,
   // collisions with generated documents, and invalid ZIP structures.
   const archiveEntryNames = archives.length
-    ? await validateZipInputs(operation, payload, files, auxiliary, stageFiles, archives)
+    ? await validateZipInputs(
+        operation,
+        payload,
+        files,
+        auxiliary,
+        stageFiles,
+        archives,
+        version.minor,
+      )
     : []
   const legacy = createGotenbergForm(
     operation,
@@ -644,9 +652,17 @@ export async function proxyConversionRequest(
     const downloads = JSON.parse(String(form.get('downloadFrom') ?? '[]')) as {
       filename?: string
     }[]
+    // LibreOffice ignores unrelated archive entries. The built-in converter
+    // checks every entry against its supported formats, even in mixed ZIPs.
+    const archiveInputs =
+      operation.input === 'office'
+        ? archiveEntryNames.filter((name) =>
+            isV9SourceDocument('office', name, undefined, version.minor),
+          )
+        : archiveEntryNames
     const names = [
       ...form.getAll('files').flatMap((entry) => (entry instanceof File ? [entry.name] : [])),
-      ...archiveEntryNames,
+      ...archiveInputs,
       ...downloads.map(({ filename }) => filename || undefined),
     ]
     const assets = new Set(pdfStageAssetNames(forwardedStages))
@@ -659,7 +675,7 @@ export async function proxyConversionRequest(
       )
       if (issue) throw new InputError(issue.message, issue.status)
     }
-    const reason = sourceDocumentReason(operation.input, names, assets)
+    const reason = sourceDocumentReason(operation.input, names, assets, version.minor)
     if (reason) throw new InputError(reason)
   }
   const allowedTypes = allowedConversionContentTypes(

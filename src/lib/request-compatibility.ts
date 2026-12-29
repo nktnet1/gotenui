@@ -19,7 +19,7 @@ import { pdfPostProcessSchema } from '#/lib/pdf-post-processing'
 import { validateBookmarkDocument } from '#/lib/pdf-structure-editors'
 import { v9BookmarkTree, v9MetadataFields } from '#/lib/pdf-v9-structure'
 import { type ConversionPayload, InputError } from '#/lib/validation'
-import { fieldCompatibilityReason } from '#/tools/shared/field-visibility'
+import { fieldCompatibilityReason, WEBP_QUALITY_REASON } from '#/tools/shared/field-visibility'
 import type { Operation } from '#/tools/types'
 
 /** The proxy retains the documented legacy conformance aliases which its adapters translate. */
@@ -92,7 +92,7 @@ function advancedCompatibilityReasons(
     if (office && fields.exportOnlyNotesPages && !fields.exportNotesPages)
       return ['Export only notes pages requires Export slide notes pages before Gotenberg 9.17.']
     if (chromium && operation.output === 'image' && fields.format === 'webp' && fields.quality)
-      return ['WebP screenshot quality requires Gotenberg 9.17 or newer.']
+      return [WEBP_QUALITY_REASON]
   } else if (typeof advanced.emulatedMediaFeatures === 'string') {
     try {
       if (

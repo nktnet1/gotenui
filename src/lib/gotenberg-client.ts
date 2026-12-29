@@ -237,6 +237,7 @@ export function createGotenbergForm(
     stageFiles,
     archives,
     major,
+    archiveEntryNames,
   )
   const form = new FormData()
   const pageInput = isPageInput(operation.input)

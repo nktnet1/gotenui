@@ -269,6 +269,12 @@ export function reconcilePdfComposeSources(
     registrationOrderKnown?: boolean
   },
 ): PdfPipelineStage[] {
+  // A page conversion gets its PDF name from Gotenberg-Output-Filename. The
+  // proxy omits that header to preserve the original name of a lone attachment.
+  const reader = stages.at(-1)
+  const unnamedPage = singleInput && reader?.op === 'extract-attachments' && reader.dropPdf === true
+  const unnamedPageReason =
+    'Named PDF references require a stable output filename. Remove dropPdf from extract-attachments or avoid filename references in this page conversion.'
   const names = inputs.map(({ original, forwarded, sortName }) => ({
     original: original.normalize('NFC'),
     forwarded: forwarded.normalize('NFC'),
@@ -325,8 +331,9 @@ export function reconcilePdfComposeSources(
   return stages.map((stage) => {
     if (stage.op === 'merge') {
       const bookmarks = stage.fileBookmarks as FileBookmarks | undefined
-      if (ambiguousCollapsedName && Object.keys(bookmarks?.labels ?? {}).length) {
-        throw new InputError(`merge: ${ambiguousFilenameReason}`)
+      if (Object.keys(bookmarks?.labels ?? {}).length) {
+        if (unnamedPage) throw new InputError(unnamedPageReason)
+        if (ambiguousCollapsedName) throw new InputError(`merge: ${ambiguousFilenameReason}`)
       }
       const needsNormalization = Object.keys(bookmarks?.labels ?? {}).some(
         (name) => name !== name.normalize('NFC'),
@@ -396,6 +403,7 @@ export function reconcilePdfComposeSources(
             : `compose: placement ${index + 1} needs a source when more than one PDF is present.`,
         )
       }
+      if (unnamedPage) throw new InputError(unnamedPageReason)
       if (ambiguousCollapsedName) {
         throw new InputError(`compose: ${ambiguousFilenameReason}`)
       }

@@ -31,6 +31,7 @@ import {
   safeFilename as checkFilename,
   effectiveRemoteFilename,
   filenameKey,
+  possibleRemoteFilename,
   remoteLocalFilenameCollision,
 } from '#/lib/file-names'
 import {
@@ -66,6 +67,7 @@ import {
   type Operation,
   operationDefaults,
 } from '#/tools/registry'
+import { usesWebpQuality } from '#/tools/shared/field-visibility'
 
 export { isHttpUrl } from '#/lib/http-url'
 
@@ -609,6 +611,7 @@ export function validateFiles(
   stageFiles: readonly File[] = [],
   archives: readonly File[] = [],
   major?: SupportedGotenbergMajor,
+  archiveEntryNames?: readonly string[],
 ): void {
   const pinned = parseGotenbergVersion(payload?.expectedBackendVersion)
   const remote = remoteCounts(payload)
@@ -819,22 +822,36 @@ export function validateFiles(
     const issue = documentInputIssue(operation.input, payload.fields, names, pinned.minor)
     if (issue) throw new InputError(issue.message, issue.status)
   }
-  if (operation.id === 'convert-html' || operation.id === 'convert-markdown') {
-    const resources = new Set([...auxiliary, ...stageFiles].map((file) => file.name))
-    for (const remote of payload?.downloadFrom ?? []) {
-      const name = effectiveRemoteFilename(remote)
-      if (name) resources.add(name)
-    }
+  if (
+    (operation.id === 'convert-html' || operation.id === 'convert-markdown') &&
+    (!archives.length || archiveEntryNames !== undefined)
+  ) {
+    // These routes always pin download names because the editor uploads a source.
+    // An archive can supply a template, so wait for its directory before deciding.
+    const resources = [
+      ...auxiliary.map(({ name }) => name),
+      ...stageFiles.map(({ name }) => name),
+      ...(archiveEntryNames ?? []),
+      ...(payload?.downloadFrom ?? []).map(possibleRemoteFilename),
+    ]
     for (const band of ['header', 'footer'] as const) {
       if (
         payload?.fields[`${band}Pages`] &&
         !payload[`${band}Html`] &&
-        !resources.has(`${band}.html`) &&
-        !archives.length &&
-        !payload.downloadFrom?.some((remote) => !effectiveRemoteFilename(remote))
+        !resources.includes(`${band}.html`)
       ) {
         throw new InputError(`${band}Pages requires ${band}.html.`)
       }
+    }
+    if (
+      operation.id === 'convert-markdown' &&
+      !generatedNames.includes('index.html') &&
+      !resources.includes('index.html') &&
+      resources.some((name) => name && /\.md$/i.test(name))
+    ) {
+      throw new InputError(
+        'Multiple Markdown files require an index.html template with toHTML calls.',
+      )
     }
   }
   if (major === 9 && payload?.downloadFrom?.length) {
@@ -1347,12 +1364,7 @@ export function validatePayload(input: unknown): {
       value !== false &&
       !isFieldVisible(field, effectiveFields, payload.expectedBackendVersion) &&
       // Without a pin, the authenticated version check decides WebP quality support.
-      !(
-        payload.expectedBackendVersion === undefined &&
-        field.name === 'quality' &&
-        field.minGotenberg9 === 1 &&
-        effectiveFields.format === 'webp'
-      ) &&
+      !(payload.expectedBackendVersion === undefined && usesWebpQuality(field, effectiveFields)) &&
       !(operation.id === 'split' && field.name === 'splitUnify')
     ) {
       throw new InputError(`${field.label} requires its related option to be enabled.`)
