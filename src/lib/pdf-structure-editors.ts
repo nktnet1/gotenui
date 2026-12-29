@@ -49,9 +49,7 @@ export function v9EditorMetadata(data: Record<string, unknown>): Record<string, 
 
 export type MetadataTextKey = (typeof METADATA_TEXT_FIELDS)[number]['name']
 export type MetadataKey =
-  | MetadataTextKey
-  | (typeof PDF_METADATA_DATE_FIELDS)[number]['name']
-  | 'Keywords'
+  MetadataTextKey | (typeof PDF_METADATA_DATE_FIELDS)[number]['name'] | 'Keywords'
 
 /** Match Gotenberg 8.39's ExifTool option and filesystem pseudo-tag protections. */
 const EXIFTOOL_OPTIONS = new Set([
